@@ -8,6 +8,10 @@ export const DEFAULT_CONFIG = Object.freeze({
     showCreatedTime: false,
     showUpdatedTime: true,
     confirmMove: true,
+    showOutlinePanel: false,
+    showOutlineText: true,
+    outlineFollow: true,
+    outlineWidth: 240,
 });
 
 export const PAGE_SIZE = 120;

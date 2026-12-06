@@ -24,6 +24,10 @@ test("normalizeConfig keeps supported settings", () => {
         showCreatedTime: true,
         showUpdatedTime: false,
         confirmMove: false,
+        showOutlinePanel: false,
+        showOutlineText: true,
+        outlineFollow: true,
+        outlineWidth: 240,
     });
 });
 
@@ -48,6 +52,10 @@ test("normalizeConfig clamps bad values", () => {
         showCreatedTime: false,
         showUpdatedTime: true,
         confirmMove: true,
+        showOutlinePanel: false,
+        showOutlineText: true,
+        outlineFollow: true,
+        outlineWidth: 240,
     });
 });
 
@@ -65,4 +73,23 @@ test("normalizeConfig shows only the updated time by default", () => {
 test("normalizeConfig shows document tags by default", () => {
     assert.equal(normalizeConfig({}).showDocumentTags, true);
     assert.equal(normalizeConfig({showDocumentTags: false}).showDocumentTags, false);
+});
+
+test("normalizeConfig keeps the outline panel off unless explicitly enabled", () => {
+    assert.equal(normalizeConfig({}).showOutlinePanel, false);
+    assert.equal(normalizeConfig({showOutlinePanel: "true"}).showOutlinePanel, false);
+    assert.equal(normalizeConfig({showOutlinePanel: true}).showOutlinePanel, true);
+});
+
+test("normalizeConfig keeps outline sub-settings and clamps the width", () => {
+    const config = normalizeConfig({
+        showOutlineText: false,
+        outlineFollow: false,
+        outlineWidth: 999,
+    });
+    assert.equal(config.showOutlineText, false);
+    assert.equal(config.outlineFollow, false);
+    assert.equal(config.outlineWidth, 340);
+    assert.equal(normalizeConfig({outlineWidth: 100}).outlineWidth, 200);
+    assert.equal(normalizeConfig({}).outlineWidth, 240);
 });

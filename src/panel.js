@@ -279,7 +279,7 @@ export class DirectoryPanel {
             const name = action.getAttribute("data-sad-action");
             if (name === "refresh") {
                 this.signature = "";
-                this.plugin.refresh(this.protyle, {force: true});
+                this.plugin.refreshAll(this.protyle, {force: true});
             } else if (name === "settings") {
                 this.plugin.openSetting();
             } else if (name === "delete-selected") {
@@ -559,7 +559,7 @@ export class DirectoryPanel {
             showMessage(`已将「${source.title}」移动到「${target.title}」${relation}`);
             this.selection.delete(source.id);
             this.signature = "";
-            this.plugin.refresh(this.protyle, {force: true});
+            this.plugin.refreshAll(this.protyle, {force: true});
         } catch (error) {
             console.error("[siyuan-auto-directory] 移动文档失败", error);
             showMessage("移动文档失败：" + error.message);
@@ -633,7 +633,7 @@ export class DirectoryPanel {
                     this.selection.clear();
                     showMessage(`已删除 ${paths.length} 篇文档`);
                     this.signature = "";
-                    this.plugin.refresh(this.protyle, {force: true});
+                    this.plugin.refreshAll(this.protyle, {force: true});
                 } catch (error) {
                     console.error("[siyuan-auto-directory] 删除文档失败", error);
                     showMessage("删除文档失败：" + error.message);
@@ -657,7 +657,7 @@ export class DirectoryPanel {
                     this.syncLegacyVisibility();
                     showMessage("旧版目录块已清理");
                     this.render();
-                    this.plugin.refresh(this.protyle, {force: true});
+                    this.plugin.refreshAll(this.protyle, {force: true});
                 } catch (error) {
                     console.error("[siyuan-auto-directory] 清理旧版目录块失败", error);
                     showMessage("清理旧版目录块失败：" + error.message);

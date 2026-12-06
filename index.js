@@ -32,7 +32,11 @@ var init_constants = __esm({
       showDocumentTags: true,
       showCreatedTime: false,
       showUpdatedTime: true,
-      confirmMove: true
+      confirmMove: true,
+      showOutlinePanel: false,
+      showOutlineText: true,
+      outlineFollow: true,
+      outlineWidth: 240
     });
     PAGE_SIZE = 120;
     AUTO_EXPAND_LIMIT = 48;
@@ -71,7 +75,11 @@ function normalizeConfig(input) {
     showDocumentTags: source.showDocumentTags !== false,
     showCreatedTime: source.showCreatedTime === true,
     showUpdatedTime: source.showUpdatedTime !== false,
-    confirmMove: source.confirmMove !== false
+    confirmMove: source.confirmMove !== false,
+    showOutlinePanel: source.showOutlinePanel === true,
+    showOutlineText: source.showOutlineText !== false,
+    outlineFollow: source.outlineFollow !== false,
+    outlineWidth: clampInt(source.outlineWidth, 200, 340, DEFAULT_CONFIG.outlineWidth)
   };
 }
 var init_config = __esm({
@@ -147,6 +155,34 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
   </label>
   <label class="sad-settings__toggle">
     <span class="sad-settings__toggle-text">
+      <span class="sad-settings__label">\u663E\u793A\u6807\u9898\u5927\u7EB2</span>
+      <span class="sad-settings__hint">\u5728\u6B63\u6587\u53F3\u4FA7\u9884\u7559\u680F\u4F4D\u663E\u793A H1\u2013H6 \u6807\u9898\u5927\u7EB2\uFF0C\u4E0D\u906E\u6321\u6B63\u6587\uFF1B\u9605\u8BFB\u65F6\u81EA\u52A8\u9AD8\u4EAE\u5F53\u524D\u6807\u9898\u3002\u5F00\u542F\u540E\u4F1A\u9690\u85CF\u601D\u6E90\u539F\u751F\u7684\u9605\u8BFB\u6EDA\u52A8\u6761\uFF0C\u5173\u95ED\u540E\u81EA\u52A8\u8FD8\u539F\u3002</span>
+    </span>
+    <input id="sad-show-outline" type="checkbox" class="b3-switch" ${config.showOutlinePanel === true ? "checked" : ""}>
+  </label>
+  <div class="sad-settings__group" data-sad-outline-group>
+    <label class="sad-settings__toggle sad-settings__toggle--sub">
+      <span class="sad-settings__toggle-text">
+        <span class="sad-settings__label">\u663E\u793A\u6807\u9898\u6587\u5B57</span>
+        <span class="sad-settings__hint">\u5173\u95ED\u540E\u53EA\u4FDD\u7559\u5C42\u7EA7\u6A2A\u7EBF\uFF0C\u9762\u677F\u6536\u6210\u53F3\u4FA7\u7A84\u6761\uFF0C\u6807\u9898\u6587\u5B57\u4ECD\u53EF\u5728\u60AC\u505C\u63D0\u793A\u4E2D\u67E5\u770B\u3002</span>
+      </span>
+      <input id="sad-outline-text" type="checkbox" class="b3-switch" ${config.showOutlineText !== false ? "checked" : ""}>
+    </label>
+    <label class="sad-settings__toggle sad-settings__toggle--sub">
+      <span class="sad-settings__toggle-text">
+        <span class="sad-settings__label">\u81EA\u52A8\u8DDF\u968F\u5F53\u524D\u6807\u9898</span>
+        <span class="sad-settings__hint">\u5173\u95ED\u540E\u6EDA\u52A8\u4E0D\u518D\u6539\u53D8\u9AD8\u4EAE\uFF0C\u53EA\u6709\u70B9\u51FB\u6807\u9898\u65F6\u624D\u66F4\u65B0\u3002</span>
+      </span>
+      <input id="sad-outline-follow" type="checkbox" class="b3-switch" ${config.outlineFollow !== false ? "checked" : ""}>
+    </label>
+    <label class="sad-settings__field sad-settings__field--sub">
+      <span class="sad-settings__label">\u9762\u677F\u5BBD\u5EA6</span>
+      <span class="sad-settings__hint">200\u2013340px\uFF0C\u9ED8\u8BA4 240px\u3002</span>
+      <input class="b3-text-field fn__block" id="sad-outline-width" type="number" min="200" max="340" step="10" value="${config.outlineWidth}">
+    </label>
+  </div>
+  <label class="sad-settings__toggle">
+    <span class="sad-settings__toggle-text">
       <span class="sad-settings__label">\u79FB\u52A8\u524D\u786E\u8BA4</span>
       <span class="sad-settings__hint">\u62D6\u62FD\u79FB\u52A8\u65F6\u5148\u786E\u8BA4\uFF1B\u53EF\u5728\u786E\u8BA4\u6846\u4E2D\u52FE\u9009\u201C\u4E0D\u518D\u63D0\u793A\u201D\uFF0C\u518D\u4ECE\u8FD9\u91CC\u91CD\u65B0\u5F00\u542F\u3002</span>
     </span>
@@ -157,6 +193,7 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
     \u70B9\u51FB\u6807\u9898\u53F3\u4FA7\u7684\u56FE\u9489\u53EF\u7F6E\u9876\u5F53\u524D\u5C42\u7EA7\uFF0C\u7F6E\u9876\u72B6\u6001\u4F1A\u81EA\u52A8\u4FDD\u5B58\u3002<br>
     \u6807\u9898\u680F\u7684\u6392\u5E8F\u4E0B\u62C9\u53EA\u5F71\u54CD\u5F53\u524D\u76EE\u5F55\u663E\u793A\uFF0C\u5207\u56DE\u201C\u6587\u6863\u6811\u987A\u5E8F\u201D\u6216\u5207\u6362\u6587\u6863\u5373\u6062\u590D\u3002<br>
     \u5FEB\u901F\u76EE\u5F55\u663E\u793A\u6574\u4E2A\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u5E76\u81EA\u52A8\u5C55\u5F00\u3001\u5B9A\u4F4D\u5F53\u524D\u6587\u6863\uFF1B\u641C\u7D22\u65F6\u7528\u9762\u5305\u5C51\u533A\u5206\u540C\u540D\u6587\u6863\u3002<br>
+    \u6807\u9898\u5927\u7EB2\u663E\u793A\u5728\u6587\u6863\u53F3\u4FA7\uFF0C\u6309 H1\u2013H6 \u5206\u7EA7\uFF1B\u5F00\u542F\u65F6\u9690\u85CF\u539F\u751F\u9605\u8BFB\u6EDA\u52A8\u6761\uFF0C\u6536\u8D77\u540E\u53EA\u4FDD\u7559\u53F3\u4FA7\u628A\u624B\u3002<br>
     \u76EE\u5F55\u662F\u9605\u8BFB\u8F85\u52A9\u6D6E\u5C42\uFF0C\u4E0D\u4F1A\u5199\u5165\u6B63\u6587\uFF1B\u65E7\u7248\u76EE\u5F55\u5757\u53EF\u5728\u9762\u677F\u9876\u90E8\u6E05\u7406\u3002
   </div>
 </div>
@@ -207,6 +244,26 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
     autoExpand.addEventListener("change", syncDepthState);
     syncDepthState();
   }
+  const outline = dialog.element.querySelector("#sad-show-outline");
+  const outlineText = dialog.element.querySelector("#sad-outline-text");
+  const outlineFollow = dialog.element.querySelector("#sad-outline-follow");
+  const outlineWidth = dialog.element.querySelector("#sad-outline-width");
+  const outlineGroup = dialog.element.querySelector("[data-sad-outline-group]");
+  const syncOutlineState = () => {
+    const enabled = Boolean(outline && outline.checked);
+    [outlineText, outlineFollow, outlineWidth].forEach((input) => {
+      if (input) {
+        input.disabled = !enabled;
+      }
+    });
+    if (outlineGroup) {
+      outlineGroup.classList.toggle("is-disabled", !enabled);
+    }
+  };
+  if (outline) {
+    outline.addEventListener("change", syncOutlineState);
+    syncOutlineState();
+  }
   save.addEventListener("click", async () => {
     const number = (selector, fallback) => {
       const input = dialog.element.querySelector(selector);
@@ -217,6 +274,7 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
     const createdTime = dialog.element.querySelector("#sad-show-created-time");
     const references = dialog.element.querySelector("#sad-show-references");
     const tags = dialog.element.querySelector("#sad-show-tags");
+    const outline2 = dialog.element.querySelector("#sad-show-outline");
     const moveConfirm = dialog.element.querySelector("#sad-confirm-move");
     const next = normalizeConfig({
       maxDepth: number("#sad-max-depth", config.maxDepth),
@@ -227,6 +285,15 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
       showCreatedTime: createdTime ? createdTime.checked : config.showCreatedTime,
       showReferencedDocs: references ? references.checked : config.showReferencedDocs,
       showDocumentTags: tags ? tags.checked : config.showDocumentTags,
+      showOutlinePanel: outline2 ? outline2.checked : config.showOutlinePanel,
+      showOutlineText: outlineText ? outlineText.checked : config.showOutlineText,
+      outlineFollow: outlineFollow ? outlineFollow.checked : config.outlineFollow,
+      outlineWidth: clampInt(
+        outlineWidth ? outlineWidth.value : config.outlineWidth,
+        200,
+        340,
+        config.outlineWidth
+      ),
       confirmMove: moveConfirm ? moveConfirm.checked : config.confirmMove
     });
     try {
@@ -503,6 +570,30 @@ LIMIT 5000`
     }
   }
   return rows;
+}
+async function queryDocOutline(docId) {
+  const id = String(docId == null ? "" : docId);
+  if (!id) {
+    return [];
+  }
+  const data = await readPost("/api/outline/getDocOutline", { id });
+  if (Array.isArray(data)) {
+    return data;
+  }
+  if (data && Array.isArray(data.blocks)) {
+    return data.blocks;
+  }
+  return [];
+}
+async function queryHeadingRows(docId) {
+  const id = escapeSql2(docId);
+  if (!id) {
+    return [];
+  }
+  const rows = await readPost("/api/query/sql", {
+    stmt: `SELECT id, content, subtype, sort FROM blocks WHERE type = 'h' AND root_id = '${id}' ORDER BY sort ASC`
+  });
+  return Array.isArray(rows) ? rows : [];
 }
 async function listDocTree(notebook, path, silent = false) {
   const data = await post("/api/filetree/listDocTree", { notebook, path }, silent);
@@ -1723,7 +1814,7 @@ var DirectoryPanel = class {
       const name = action.getAttribute("data-sad-action");
       if (name === "refresh") {
         this.signature = "";
-        this.plugin.refresh(this.protyle, { force: true });
+        this.plugin.refreshAll(this.protyle, { force: true });
       } else if (name === "settings") {
         this.plugin.openSetting();
       } else if (name === "delete-selected") {
@@ -1986,7 +2077,7 @@ var DirectoryPanel = class {
       (0, import_siyuan3.showMessage)(`\u5DF2\u5C06\u300C${source.title}\u300D\u79FB\u52A8\u5230\u300C${target.title}\u300D${relation}`);
       this.selection.delete(source.id);
       this.signature = "";
-      this.plugin.refresh(this.protyle, { force: true });
+      this.plugin.refreshAll(this.protyle, { force: true });
     } catch (error) {
       console.error("[siyuan-auto-directory] \u79FB\u52A8\u6587\u6863\u5931\u8D25", error);
       (0, import_siyuan3.showMessage)("\u79FB\u52A8\u6587\u6863\u5931\u8D25\uFF1A" + error.message);
@@ -2057,7 +2148,7 @@ var DirectoryPanel = class {
           this.selection.clear();
           (0, import_siyuan3.showMessage)(`\u5DF2\u5220\u9664 ${paths.length} \u7BC7\u6587\u6863`);
           this.signature = "";
-          this.plugin.refresh(this.protyle, { force: true });
+          this.plugin.refreshAll(this.protyle, { force: true });
         } catch (error) {
           console.error("[siyuan-auto-directory] \u5220\u9664\u6587\u6863\u5931\u8D25", error);
           (0, import_siyuan3.showMessage)("\u5220\u9664\u6587\u6863\u5931\u8D25\uFF1A" + error.message);
@@ -2080,7 +2171,7 @@ var DirectoryPanel = class {
           this.syncLegacyVisibility();
           (0, import_siyuan3.showMessage)("\u65E7\u7248\u76EE\u5F55\u5757\u5DF2\u6E05\u7406");
           this.render();
-          this.plugin.refresh(this.protyle, { force: true });
+          this.plugin.refreshAll(this.protyle, { force: true });
         } catch (error) {
           console.error("[siyuan-auto-directory] \u6E05\u7406\u65E7\u7248\u76EE\u5F55\u5757\u5931\u8D25", error);
           (0, import_siyuan3.showMessage)("\u6E05\u7406\u65E7\u7248\u76EE\u5F55\u5757\u5931\u8D25\uFF1A" + error.message);
@@ -2667,6 +2758,764 @@ var DirectoryOverlay = class {
   }
 };
 
+// src/outline.js
+var ACTIVE_CLASS = "sad-outline-active";
+var SCROLL_HIDE_CLASS = "sad-outline-hide-scrollbar";
+var READING_OFFSET = 64;
+var SELECTION_DELAY = 160;
+var ICON_UP = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 21 16 11l6 10"/></svg>';
+var ICON_DOWN = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 11 16 21l6-10"/></svg>';
+var ICON_LEFT = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M20 10 12 16l8 6"/></svg>';
+var ICON_RIGHT = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M12 10l8 6-8 6"/></svg>';
+var ICON_UNFOLD = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 9 16 16l6-7"/><path d="M10 17 16 24l6-7"/></svg>';
+var ICON_FOLD = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 23 16 16l6 7"/><path d="M10 15 16 8l6 7"/></svg>';
+var OVERFLOW_SLACK = 2;
+var COMPACT_ROWS_MAX = 210;
+var COMPACT_ROWS_RESERVE = 250;
+var EXPAND_CHROME_HEIGHT = 102;
+var EXPAND_SAFE_INSET = 56;
+function headingLevel(subtype) {
+  const match = text(subtype).match(/h?([1-6])/i);
+  if (!match) {
+    return 1;
+  }
+  return Math.max(1, Math.min(6, Number(match[1])));
+}
+function decodeOutlineName(value) {
+  const raw = text(value);
+  if (!raw) {
+    return "";
+  }
+  if (typeof DOMParser === "function") {
+    const parsed = new DOMParser().parseFromString(raw, "text/html");
+    return text(parsed.body && parsed.body.textContent).replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+  }
+  return raw.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+}
+function outlineLevel(node, depth) {
+  const subtype = text(node && (node.subType || node.subtype));
+  if (/^h?[1-6]$/i.test(subtype)) {
+    return headingLevel(subtype);
+  }
+  const numeric = Number(node && (node.level || node.headingLevel || node.HeadingLevel));
+  if (Number.isFinite(numeric) && numeric >= 1 && numeric <= 6) {
+    return Math.round(numeric);
+  }
+  return Math.max(1, Math.min(6, depth + 1));
+}
+function buildDocOutline(nodes) {
+  const list = [];
+  const seen = /* @__PURE__ */ new Set();
+  const walk = (items, depth) => {
+    (Array.isArray(items) ? items : []).forEach((node) => {
+      if (!node) {
+        return;
+      }
+      const id = text(node.id);
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        list.push({
+          id,
+          title: decodeOutlineName(node.name || node.content || node.title) || "\u672A\u547D\u540D\u6807\u9898",
+          level: outlineLevel(node, depth),
+          order: list.length
+        });
+      }
+      walk(node.blocks || node.children, depth + 1);
+    });
+  };
+  walk(nodes, 0);
+  return list;
+}
+function collectDomHeadings(protyle) {
+  const editor = editorElement(protyle);
+  if (!editor) {
+    return [];
+  }
+  const list = [];
+  const seen = /* @__PURE__ */ new Set();
+  editor.querySelectorAll('[data-type="NodeHeading"][data-node-id]').forEach((element) => {
+    const id = text(element.getAttribute("data-node-id"));
+    if (!id || seen.has(id)) {
+      return;
+    }
+    seen.add(id);
+    list.push({
+      id,
+      title: text(element.textContent).replace(/\u200b/g, "").replace(/\s+/g, " ").trim() || "\u672A\u547D\u540D\u6807\u9898",
+      level: headingLevel(element.getAttribute("data-subtype")),
+      order: list.length
+    });
+  });
+  return list;
+}
+function buildOutline(rows) {
+  const list = [];
+  const seen = /* @__PURE__ */ new Set();
+  (Array.isArray(rows) ? rows : []).forEach((row) => {
+    const id = text(row && row.id);
+    if (!id || seen.has(id)) {
+      return;
+    }
+    seen.add(id);
+    list.push({
+      id,
+      title: text(row && row.content).trim() || "\u672A\u547D\u540D\u6807\u9898",
+      level: headingLevel(row && row.subtype),
+      order: list.length
+    });
+  });
+  return list;
+}
+function outlineSignature(headings) {
+  return (Array.isArray(headings) ? headings : []).map((heading) => `${heading.id}:${heading.level}:${heading.title}`).join("|");
+}
+function outlineOverflows(contentHeight, visibleHeight) {
+  const content = Number(contentHeight);
+  const visible = Number(visibleHeight);
+  if (!Number.isFinite(content) || !Number.isFinite(visible) || visible <= 0) {
+    return false;
+  }
+  return content > visible + OVERFLOW_SLACK;
+}
+function outlineExpandCap(hostHeight, viewportHeight) {
+  const host = Number(hostHeight);
+  const viewport = Number(viewportHeight);
+  const base = Number.isFinite(host) && host > 0 ? host : Number.isFinite(viewport) && viewport > 0 ? viewport : 0;
+  const room = base - EXPAND_CHROME_HEIGHT - EXPAND_SAFE_INSET * 2;
+  return Math.max(120, Math.round(room));
+}
+function outlineCompactCap(viewportHeight) {
+  const viewport = Number(viewportHeight);
+  if (!Number.isFinite(viewport) || viewport <= 0) {
+    return COMPACT_ROWS_MAX;
+  }
+  return Math.min(COMPACT_ROWS_MAX, Math.max(0, Math.round(viewport - COMPACT_ROWS_RESERVE)));
+}
+function pickCurrentHeading(headings, boxes, line) {
+  const list = Array.isArray(headings) ? headings : [];
+  if (!list.length) {
+    return "";
+  }
+  let current = "";
+  for (const heading of list) {
+    const box = boxes && typeof boxes.get === "function" ? boxes.get(heading.id) : null;
+    if (!box) {
+      continue;
+    }
+    if (box.top <= line) {
+      current = heading.id;
+    } else {
+      break;
+    }
+  }
+  if (!current) {
+    const first = list.find((heading) => boxes && typeof boxes.has === "function" && boxes.has(heading.id));
+    current = first ? first.id : "";
+  }
+  return current;
+}
+var OutlinePanel = class {
+  constructor(plugin, protyle, context, headings) {
+    this.plugin = plugin;
+    this.protyle = protyle;
+    this.context = context;
+    this.headings = headings;
+    this.signature = outlineSignature(headings);
+    this.currentId = "";
+    this.collapsed = false;
+    this.expanded = false;
+    this.lockUntil = 0;
+    this.edgeTimer = 0;
+    this.frame = 0;
+    this.resizeTimer = 0;
+    this.resizeObserver = null;
+    this.selectionTimer = 0;
+    this.destroyed = false;
+    this.element = null;
+    this.list = null;
+    this.scrollElement = null;
+    this.onScroll = this.onScroll.bind(this);
+    this.onClick = this.onClick.bind(this);
+    this.onRowHover = this.onRowHover.bind(this);
+    this.onRowLeave = this.onRowLeave.bind(this);
+    this.onResize = this.onResize.bind(this);
+    this.onSelectionChange = this.onSelectionChange.bind(this);
+    try {
+      this.build();
+      this.bind();
+      this.applyConfig();
+      this.updateCurrent(true);
+      this.updateExpandAvailability();
+    } catch (error) {
+      this.destroy();
+      throw error;
+    }
+  }
+  build() {
+    const host = this.protyle && this.protyle.element;
+    if (!host) {
+      throw new Error("\u627E\u4E0D\u5230\u601D\u6E90\u7F16\u8F91\u5668\u5BB9\u5668");
+    }
+    if (typeof window !== "undefined" && window.getComputedStyle) {
+      const style = window.getComputedStyle(host);
+      if (style && style.position === "static") {
+        host.style.position = "relative";
+      }
+    }
+    host.classList.add(ACTIVE_CLASS);
+    this.element = document.createElement("div");
+    this.element.className = "sad-outline";
+    this.element.setAttribute("data-sad-outline", text(this.context && this.context.id));
+    this.element.innerHTML = `
+  <div class="sad-outline__card">
+    <div class="sad-outline__collapse">
+      <button class="sad-outline__tool" type="button" data-sad-outline-action="collapse" data-tip="\u6536\u8D77\u5927\u7EB2" aria-label="\u6536\u8D77\u5927\u7EB2" aria-expanded="true">${ICON_RIGHT}</button>
+    </div>
+    <div class="sad-outline__tools">
+      <button class="sad-outline__tool" type="button" data-sad-outline-action="expand" data-tip="\u5168\u90E8\u5C55\u5F00" aria-label="\u5168\u90E8\u5C55\u5F00" aria-expanded="false" hidden>${ICON_UNFOLD}</button>
+      <button class="sad-outline__tool" type="button" data-sad-outline-action="top" data-tip="\u56DE\u5230\u9876\u90E8" aria-label="\u56DE\u5230\u9876\u90E8">${ICON_UP}</button>
+    </div>
+    <div class="sad-outline__rows" aria-label="\u6807\u9898\u5927\u7EB2">${this.renderRows()}</div>
+    <div class="sad-outline__foot">
+      <button class="sad-outline__tool" type="button" data-sad-outline-action="bottom" data-tip="\u53BB\u5230\u5E95\u90E8" aria-label="\u53BB\u5230\u5E95\u90E8">${ICON_DOWN}</button>
+    </div>
+    <div class="sad-outline__hover" aria-hidden="true"></div>
+  </div>`;
+    host.appendChild(this.element);
+    this.list = this.element.querySelector(".sad-outline__rows");
+    this.hoverBubble = this.element.querySelector(".sad-outline__hover");
+    this.toggleButton = this.element.querySelector('[data-sad-outline-action="collapse"]');
+    this.expandButton = this.element.querySelector('[data-sad-outline-action="expand"]');
+  }
+  renderRows() {
+    return this.headings.map((heading) => `
+      <button class="sad-outline__row lv${heading.level}" type="button" data-sad-outline-id="${escapeHtml(heading.id)}" data-level="${heading.level}" data-tip="H${heading.level} \xB7 ${escapeHtml(heading.title)}" aria-label="H${heading.level} ${escapeHtml(heading.title)}">
+        <span class="sad-outline__text">${escapeHtml(heading.title)}</span>
+        <span class="sad-outline__bar" aria-hidden="true"></span>
+      </button>`).join("");
+  }
+  bind() {
+    this.element.addEventListener("click", this.onClick);
+    this.element.addEventListener("mouseover", this.onRowHover);
+    this.element.addEventListener("mouseout", this.onRowLeave);
+    document.addEventListener("selectionchange", this.onSelectionChange);
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", this.onResize, { passive: true });
+    }
+    if (typeof ResizeObserver === "function" && this.protyle && this.protyle.element) {
+      this.resizeObserver = new ResizeObserver(this.onResize);
+      this.resizeObserver.observe(this.protyle.element);
+    }
+    this.attachScroll();
+  }
+  scrollContainer() {
+    const protyle = this.protyle;
+    const content = contentElement(protyle);
+    const fallback = protyle && protyle.element && protyle.element.querySelector(".protyle-content");
+    const host = protyle && protyle.element;
+    const editor = editorElement(protyle);
+    for (let element = editor; element && host && host.contains(element); element = element.parentElement) {
+      const overflow = window.getComputedStyle(element).overflowY;
+      if (element.scrollHeight > element.clientHeight + 4 && /^(auto|scroll|overlay)$/.test(overflow)) {
+        return element;
+      }
+      if (element === host) {
+        break;
+      }
+    }
+    return content || fallback || null;
+  }
+  attachScroll() {
+    const content = this.scrollContainer();
+    if (this.scrollElement === content) {
+      return;
+    }
+    if (this.scrollElement) {
+      this.scrollElement.removeEventListener("scroll", this.onScroll);
+      this.scrollElement.classList.remove(SCROLL_HIDE_CLASS);
+    }
+    this.scrollElement = content;
+    if (content) {
+      content.addEventListener("scroll", this.onScroll, { passive: true });
+      content.classList.add(SCROLL_HIDE_CLASS);
+    }
+  }
+  update(context, headings) {
+    if (context && text(context.id) && text(context.id) !== text(this.context && this.context.id)) {
+      this.cancelEdgeScroll();
+      this.context = context;
+      this.element.setAttribute("data-sad-outline", text(context.id));
+      this.currentId = "";
+      if (this.expanded) {
+        this.setExpanded(false);
+      }
+    }
+    const next = outlineSignature(headings);
+    if (next !== this.signature) {
+      this.signature = next;
+      this.headings = headings;
+      this.currentId = "";
+      if (this.list) {
+        this.list.innerHTML = this.renderRows();
+      }
+      this.updateCurrent(true);
+    }
+    this.attachScroll();
+    this.applyConfig();
+    this.updateExpandAvailability();
+  }
+  applyConfig() {
+    const config = this.plugin && this.plugin.config || {};
+    if (!this.element) {
+      return;
+    }
+    this.element.classList.toggle("is-text-hidden", config.showOutlineText === false);
+    const width = Number(config.outlineWidth);
+    const safeWidth = Number.isFinite(width) && width >= 200 ? Math.min(340, Math.round(width)) : 240;
+    this.element.style.setProperty("--sad-outline-width", `${safeWidth}px`);
+    this.updateReserve();
+  }
+  updateReserve() {
+    const host = this.protyle && this.protyle.element;
+    if (!host) {
+      return;
+    }
+    const config = this.plugin && this.plugin.config || {};
+    const width = Number(config.outlineWidth);
+    const safeWidth = Number.isFinite(width) && width >= 200 ? Math.min(340, Math.round(width)) : 240;
+    const reserve = this.collapsed ? 40 : config.showOutlineText === false ? 116 : safeWidth + 20;
+    host.style.setProperty("--sad-outline-reserve", `${reserve}px`);
+  }
+  followEnabled() {
+    return !this.plugin || !this.plugin.config || this.plugin.config.outlineFollow !== false;
+  }
+  headingElement(id) {
+    const editor = editorElement(this.protyle);
+    if (!editor) {
+      return null;
+    }
+    return editor.querySelector(`[data-node-id="${cssEscape(id)}"]`);
+  }
+  updateCurrent(force = false) {
+    if (this.destroyed || this.collapsed || !this.followEnabled()) {
+      return;
+    }
+    if (!force && Date.now() < this.lockUntil) {
+      return;
+    }
+    const container = this.scrollContainer();
+    if (!container || typeof container.getBoundingClientRect !== "function") {
+      return;
+    }
+    const rect = container.getBoundingClientRect();
+    if (!rect.height) {
+      return;
+    }
+    if (this.highlightAtBottom(container)) {
+      return;
+    }
+    const line = rect.top + READING_OFFSET;
+    const boxes = /* @__PURE__ */ new Map();
+    this.headings.forEach((heading) => {
+      const element = this.headingElement(heading.id);
+      if (!element) {
+        return;
+      }
+      const headingRect = element.getBoundingClientRect();
+      boxes.set(heading.id, { top: headingRect.top, bottom: headingRect.bottom });
+    });
+    const id = pickCurrentHeading(this.headings, boxes, line);
+    if (id) {
+      this.setCurrent(id);
+    }
+  }
+  setCurrent(id) {
+    const target = text(id);
+    if (!target) {
+      return;
+    }
+    if (target === this.currentId) {
+      this.ensureRowVisible(target);
+      return;
+    }
+    this.currentId = target;
+    if (!this.list) {
+      return;
+    }
+    this.list.querySelectorAll(".sad-outline__row.is-current").forEach((row2) => {
+      row2.classList.remove("is-current");
+      row2.removeAttribute("aria-current");
+    });
+    const row = this.list.querySelector(`[data-sad-outline-id="${cssEscape(target)}"]`);
+    if (row) {
+      row.classList.add("is-current");
+      row.setAttribute("aria-current", "true");
+      this.ensureRowVisible(target);
+    }
+  }
+  ensureRowVisible(id) {
+    if (!this.list) {
+      return;
+    }
+    const row = this.list.querySelector(`[data-sad-outline-id="${cssEscape(id)}"]`);
+    if (!row) {
+      return;
+    }
+    const top = row.offsetTop;
+    const bottom = top + row.offsetHeight;
+    if (top < this.list.scrollTop) {
+      this.list.scrollTop = top;
+    } else if (bottom > this.list.scrollTop + this.list.clientHeight) {
+      this.list.scrollTop = bottom - this.list.clientHeight;
+    }
+  }
+  jumpTo(id) {
+    const target = text(id);
+    if (!target) {
+      return;
+    }
+    this.cancelEdgeScroll();
+    this.lockUntil = Date.now() + 600;
+    this.setCurrent(target);
+    const protyle = this.protyle;
+    if (protyle && typeof protyle.scrollToBlock === "function") {
+      try {
+        protyle.scrollToBlock(target);
+        return;
+      } catch (error) {
+        console.warn("[siyuan-auto-directory] \u6EDA\u52A8\u5230\u6807\u9898\u5931\u8D25", error);
+      }
+    }
+    const element = this.headingElement(target);
+    if (element && typeof element.scrollIntoView === "function") {
+      element.scrollIntoView({
+        behavior: this.reduceMotion() ? "auto" : "smooth",
+        block: "start"
+      });
+    }
+  }
+  highlightAtBottom(container, allowShort = false) {
+    if (!container || !container.clientHeight) {
+      return false;
+    }
+    const maxTop = container.scrollHeight - container.clientHeight;
+    if (!allowShort && maxTop <= 4 || container.scrollTop < maxTop - 2) {
+      return false;
+    }
+    const last = this.headings[this.headings.length - 1];
+    if (last) {
+      this.setCurrent(last.id);
+    }
+    return true;
+  }
+  cancelEdgeScroll() {
+    clearTimeout(this.edgeTimer);
+    this.edgeTimer = 0;
+  }
+  onRowHover(event) {
+    const row = event.target && typeof event.target.closest === "function" ? event.target.closest("[data-sad-outline-id]") : null;
+    if (!row || !this.hoverBubble) {
+      return;
+    }
+    const tip = row.getAttribute("data-tip");
+    if (!tip) {
+      return;
+    }
+    const rowRect = row.getBoundingClientRect();
+    const cardRect = this.element.getBoundingClientRect();
+    this.hoverBubble.textContent = tip;
+    this.element.style.setProperty("--sad-hover-y", `${Math.round(rowRect.top - cardRect.top + rowRect.height / 2)}px`);
+    this.element.classList.add("is-hovering");
+  }
+  onRowLeave(event) {
+    const next = event.relatedTarget;
+    if (next && this.element.contains(next)) {
+      return;
+    }
+    this.element.classList.remove("is-hovering");
+  }
+  scrollToEdge(edge) {
+    this.cancelEdgeScroll();
+    clearTimeout(this.selectionTimer);
+    this.selectionTimer = 0;
+    this.lockUntil = 0;
+    this.attachScroll();
+    const container = this.scrollElement;
+    if (!container) {
+      return;
+    }
+    const behavior = this.reduceMotion() ? "auto" : "smooth";
+    if (edge === "top") {
+      this.scrollContainerTo(container, 0, behavior);
+      return;
+    }
+    if (this.highlightAtBottom(container, true)) {
+      return;
+    }
+    this.scrollContainerTo(container, container.scrollHeight - container.clientHeight, behavior);
+    let attempts = 0;
+    const settle = () => {
+      this.edgeTimer = 0;
+      if (this.destroyed || this.scrollElement !== container || this.highlightAtBottom(container, true)) {
+        return;
+      }
+      this.scrollContainerTo(container, container.scrollHeight - container.clientHeight, "instant");
+      if (++attempts < 12) {
+        this.edgeTimer = setTimeout(settle, 120);
+      } else {
+        this.highlightAtBottom(container, true);
+      }
+    };
+    this.edgeTimer = setTimeout(settle, behavior === "smooth" ? 420 : 80);
+  }
+  scrollContainerTo(container, top, behavior) {
+    if (typeof container.scrollTo === "function") {
+      try {
+        container.scrollTo({ top, behavior });
+        return;
+      } catch (error) {
+      }
+    }
+    container.scrollTop = top;
+  }
+  setCollapsed(collapsed) {
+    this.collapsed = Boolean(collapsed);
+    if (this.collapsed && this.expanded) {
+      this.setExpanded(false);
+    }
+    if (this.element) {
+      this.element.classList.toggle("is-collapsed", this.collapsed);
+    }
+    if (this.toggleButton) {
+      this.toggleButton.innerHTML = this.collapsed ? ICON_LEFT : ICON_RIGHT;
+      const label = this.collapsed ? "\u5C55\u5F00\u5927\u7EB2" : "\u6536\u8D77\u5927\u7EB2";
+      this.toggleButton.setAttribute("data-tip", label);
+      this.toggleButton.setAttribute("aria-label", label);
+      this.toggleButton.setAttribute("aria-expanded", String(!this.collapsed));
+    }
+    this.updateReserve();
+    this.updateExpandAvailability();
+    if (!this.collapsed) {
+      this.updateCurrent(true);
+    }
+  }
+  setExpanded(expanded) {
+    const next = Boolean(expanded);
+    if (this.expanded === next) {
+      this.updateExpandAvailability();
+      return;
+    }
+    this.expanded = next;
+    if (this.element) {
+      this.applyExpandedCap();
+      this.element.classList.toggle("is-expanded", next);
+    }
+    if (this.expandButton) {
+      const label = next ? "\u6536\u8D77\u4E3A\u6EDA\u52A8" : "\u5168\u90E8\u5C55\u5F00";
+      this.expandButton.innerHTML = next ? ICON_FOLD : ICON_UNFOLD;
+      this.expandButton.setAttribute("data-tip", label);
+      this.expandButton.setAttribute("aria-label", label);
+      this.expandButton.setAttribute("aria-expanded", String(next));
+    }
+    this.updateExpandAvailability();
+    if (next && this.currentId) {
+      this.ensureRowVisible(this.currentId);
+    }
+  }
+  updateExpandAvailability() {
+    const button = this.expandButton;
+    if (!button) {
+      return;
+    }
+    if (this.collapsed || !this.list) {
+      button.hidden = true;
+      return;
+    }
+    const viewport = typeof window !== "undefined" ? window.innerHeight : 0;
+    const overflow = outlineOverflows(this.list.scrollHeight, outlineCompactCap(viewport));
+    if (this.expanded && !overflow) {
+      this.setExpanded(false);
+      return;
+    }
+    button.hidden = !(overflow || this.expanded);
+  }
+  applyExpandedCap() {
+    if (!this.element) {
+      return;
+    }
+    const host = this.protyle && this.protyle.element;
+    const hostHeight = host && typeof host.getBoundingClientRect === "function" ? host.getBoundingClientRect().height : 0;
+    const viewport = typeof window !== "undefined" ? window.innerHeight : 0;
+    this.element.style.setProperty("--sad-outline-expanded-max", `${outlineExpandCap(hostHeight, viewport)}px`);
+  }
+  onResize() {
+    if (this.destroyed) {
+      return;
+    }
+    if (this.resizeTimer) {
+      clearTimeout(this.resizeTimer);
+    }
+    this.resizeTimer = setTimeout(() => {
+      this.resizeTimer = 0;
+      if (this.destroyed) {
+        return;
+      }
+      if (this.expanded) {
+        this.applyExpandedCap();
+      }
+      this.updateExpandAvailability();
+    }, 120);
+  }
+  reduceMotion() {
+    return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  onScroll() {
+    if (this.destroyed || this.collapsed || this.frame || !this.followEnabled()) {
+      return;
+    }
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.updateCurrent();
+    });
+  }
+  onSelectionChange() {
+    if (this.destroyed || this.collapsed || !this.followEnabled()) {
+      return;
+    }
+    if (this.selectionTimer) {
+      clearTimeout(this.selectionTimer);
+    }
+    this.selectionTimer = setTimeout(() => {
+      this.selectionTimer = 0;
+      this.updateFromSelection();
+    }, SELECTION_DELAY);
+  }
+  updateFromSelection() {
+    if (this.destroyed || this.collapsed || !this.followEnabled()) {
+      return;
+    }
+    if (Date.now() < this.lockUntil || this.edgeTimer || this.highlightAtBottom(this.scrollContainer())) {
+      return;
+    }
+    const selection = window.getSelection && window.getSelection();
+    if (!selection || !selection.anchorNode) {
+      return;
+    }
+    const editor = editorElement(this.protyle);
+    if (!editor || !editor.contains(selection.anchorNode)) {
+      return;
+    }
+    const block = this.blockElement(selection.anchorNode);
+    if (!block) {
+      return;
+    }
+    const id = this.headingBefore(block);
+    if (id) {
+      this.setCurrent(id);
+    }
+  }
+  blockElement(node) {
+    const element = node && node.nodeType === 1 ? node : node && node.parentElement;
+    if (!element || typeof element.closest !== "function") {
+      return null;
+    }
+    return element.closest("[data-node-id]");
+  }
+  headingBefore(block) {
+    let current = "";
+    this.headings.forEach((heading) => {
+      const element = this.headingElement(heading.id);
+      if (!element) {
+        return;
+      }
+      const position = element.compareDocumentPosition(block);
+      if (position & Node.DOCUMENT_POSITION_FOLLOWING) {
+        current = heading.id;
+      }
+    });
+    return current;
+  }
+  onClick(event) {
+    const target = event.target;
+    if (!target || typeof target.closest !== "function") {
+      return;
+    }
+    const action = target.closest("[data-sad-outline-action]");
+    if (action) {
+      event.preventDefault();
+      event.stopPropagation();
+      const name = action.getAttribute("data-sad-outline-action");
+      if (name === "collapse") {
+        this.setCollapsed(!this.collapsed);
+      } else if (name === "expand") {
+        this.setExpanded(!this.expanded);
+      } else if (name === "top") {
+        this.scrollToEdge("top");
+      } else if (name === "bottom") {
+        this.scrollToEdge("bottom");
+      }
+      return;
+    }
+    const row = target.closest("[data-sad-outline-id]");
+    if (row) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.jumpTo(row.getAttribute("data-sad-outline-id"));
+    }
+  }
+  destroy() {
+    if (this.destroyed) {
+      return;
+    }
+    this.destroyed = true;
+    this.cancelEdgeScroll();
+    if (this.frame) {
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    }
+    if (this.selectionTimer) {
+      clearTimeout(this.selectionTimer);
+      this.selectionTimer = 0;
+    }
+    if (this.resizeTimer) {
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = 0;
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("resize", this.onResize);
+    }
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect();
+      this.resizeObserver = null;
+    }
+    document.removeEventListener("selectionchange", this.onSelectionChange);
+    if (this.scrollElement) {
+      this.scrollElement.removeEventListener("scroll", this.onScroll);
+      this.scrollElement.classList.remove(SCROLL_HIDE_CLASS);
+    }
+    this.scrollElement = null;
+    const host = this.protyle && this.protyle.element;
+    if (host) {
+      host.classList.remove(ACTIVE_CLASS);
+      host.style.removeProperty("--sad-outline-reserve");
+    }
+    if (this.element) {
+      this.element.removeEventListener("click", this.onClick);
+      this.element.removeEventListener("mouseover", this.onRowHover);
+      this.element.removeEventListener("mouseout", this.onRowLeave);
+      this.element.remove();
+    }
+    if (this.toggleButton) {
+      this.toggleButton.removeEventListener("click", this.onClick);
+      this.toggleButton.remove();
+    }
+    this.element = null;
+    this.toggleButton = null;
+    this.list = null;
+  }
+};
+
 // src/plugin.js
 var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
   constructor(options) {
@@ -2674,9 +3523,12 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     this.config = { ...DEFAULT_CONFIG };
     this.pins = /* @__PURE__ */ new Set();
     this.panels = /* @__PURE__ */ new Map();
+    this.outlinePanels = /* @__PURE__ */ new Map();
     this.timers = /* @__PURE__ */ new Map();
     this.busy = /* @__PURE__ */ new Set();
     this.pending = /* @__PURE__ */ new Set();
+    this.outlineBusy = /* @__PURE__ */ new Set();
+    this.outlinePending = /* @__PURE__ */ new Set();
     this.protyles = /* @__PURE__ */ new Set();
     this.navigationStacks = /* @__PURE__ */ new Map();
     this.overlay = null;
@@ -2748,8 +3600,12 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     this.timers.clear();
     this.panels.forEach((panel) => panel.destroy());
     this.panels.clear();
+    this.outlinePanels.forEach((panel) => panel.destroy());
+    this.outlinePanels.clear();
     this.busy.clear();
     this.pending.clear();
+    this.outlineBusy.clear();
+    this.outlinePending.clear();
     this.protyles.clear();
     this.navigationStacks.clear();
   }
@@ -2763,6 +3619,10 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     const currentId = documentIdOf(protyle);
     if (panel && currentId && panel.context.id !== currentId) {
       panel.showLoading(currentId);
+    }
+    const outline = this.outlinePanels.get(protyle);
+    if (outline && currentId && outline.context.id !== currentId) {
+      this.removeOutline(protyle);
     }
     this.schedule(protyle, 80);
   }
@@ -2793,6 +3653,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
       this.timers.delete(protyle);
     }
     this.removePanel(protyle);
+    this.removeOutline(protyle);
     this.protyles.delete(protyle);
   }
   schedule(protyle, delay = 120) {
@@ -2806,10 +3667,94 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     }
     this.timers.set(protyle, setTimeout(() => {
       this.timers.delete(protyle);
-      this.refresh(protyle).catch((error) => {
+      this.refreshAll(protyle).catch((error) => {
         console.warn("[siyuan-auto-directory] \u5237\u65B0\u76EE\u5F55\u5931\u8D25", error);
       });
     }, delay));
+  }
+  async refreshAll(protyle, options = {}) {
+    const results = await Promise.allSettled([
+      this.refresh(protyle, options),
+      this.refreshOutline(protyle)
+    ]);
+    results.forEach((result) => {
+      if (result.status === "rejected") {
+        console.warn("[siyuan-auto-directory] \u5237\u65B0\u9762\u677F\u5931\u8D25", result.reason);
+      }
+    });
+  }
+  async refreshOutline(protyle) {
+    if (!this.config.showOutlinePanel) {
+      this.removeOutline(protyle);
+      return;
+    }
+    if (!isUsableProtyle(protyle)) {
+      this.removeOutline(protyle);
+      return;
+    }
+    if (this.outlineBusy.has(protyle)) {
+      this.outlinePending.add(protyle);
+      return;
+    }
+    if (!documentIdOf(protyle)) {
+      this.removeOutline(protyle);
+      return;
+    }
+    this.outlineBusy.add(protyle);
+    try {
+      const context = await this.resolveContext(protyle);
+      if (!context) {
+        this.removeOutline(protyle);
+        return;
+      }
+      if (!isCurrentDocument(protyle, context.id)) {
+        this.schedule(protyle, 30);
+        return;
+      }
+      let headings = [];
+      try {
+        headings = buildDocOutline(await queryDocOutline(context.id));
+      } catch (error) {
+        console.warn("[siyuan-auto-directory] \u67E5\u8BE2\u6807\u9898\u5927\u7EB2\u5931\u8D25\uFF0C\u5C1D\u8BD5\u7F16\u8F91\u5668 DOM", error);
+      }
+      if (!headings.length) {
+        headings = collectDomHeadings(protyle);
+      }
+      if (!headings.length) {
+        try {
+          headings = buildOutline(await queryHeadingRows(context.id));
+        } catch (error) {
+          console.warn("[siyuan-auto-directory] \u67E5\u8BE2\u6807\u9898\u5931\u8D25", error);
+          return;
+        }
+      }
+      if (!isUsableProtyle(protyle) || !isCurrentDocument(protyle, context.id)) {
+        return;
+      }
+      if (!headings.length) {
+        this.removeOutline(protyle);
+        return;
+      }
+      const panel = this.outlinePanels.get(protyle);
+      if (panel) {
+        panel.update(context, headings);
+      } else {
+        this.outlinePanels.set(protyle, new OutlinePanel(this, protyle, context, headings));
+      }
+    } finally {
+      this.outlineBusy.delete(protyle);
+      if (this.outlinePending.delete(protyle)) {
+        this.schedule(protyle, 60);
+      }
+    }
+  }
+  removeOutline(protyle) {
+    const panel = this.outlinePanels.get(protyle);
+    if (!panel) {
+      return;
+    }
+    panel.destroy();
+    this.outlinePanels.delete(protyle);
   }
   async resolveContext(protyle) {
     const block = protyle && protyle.block || {};

@@ -63,6 +63,34 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
   </label>
   <label class="sad-settings__toggle">
     <span class="sad-settings__toggle-text">
+      <span class="sad-settings__label">显示标题大纲</span>
+      <span class="sad-settings__hint">在正文右侧预留栏位显示 H1–H6 标题大纲，不遮挡正文；阅读时自动高亮当前标题。开启后会隐藏思源原生的阅读滚动条，关闭后自动还原。</span>
+    </span>
+    <input id="sad-show-outline" type="checkbox" class="b3-switch" ${config.showOutlinePanel === true ? "checked" : ""}>
+  </label>
+  <div class="sad-settings__group" data-sad-outline-group>
+    <label class="sad-settings__toggle sad-settings__toggle--sub">
+      <span class="sad-settings__toggle-text">
+        <span class="sad-settings__label">显示标题文字</span>
+        <span class="sad-settings__hint">关闭后只保留层级横线，面板收成右侧窄条，标题文字仍可在悬停提示中查看。</span>
+      </span>
+      <input id="sad-outline-text" type="checkbox" class="b3-switch" ${config.showOutlineText !== false ? "checked" : ""}>
+    </label>
+    <label class="sad-settings__toggle sad-settings__toggle--sub">
+      <span class="sad-settings__toggle-text">
+        <span class="sad-settings__label">自动跟随当前标题</span>
+        <span class="sad-settings__hint">关闭后滚动不再改变高亮，只有点击标题时才更新。</span>
+      </span>
+      <input id="sad-outline-follow" type="checkbox" class="b3-switch" ${config.outlineFollow !== false ? "checked" : ""}>
+    </label>
+    <label class="sad-settings__field sad-settings__field--sub">
+      <span class="sad-settings__label">面板宽度</span>
+      <span class="sad-settings__hint">200–340px，默认 240px。</span>
+      <input class="b3-text-field fn__block" id="sad-outline-width" type="number" min="200" max="340" step="10" value="${config.outlineWidth}">
+    </label>
+  </div>
+  <label class="sad-settings__toggle">
+    <span class="sad-settings__toggle-text">
       <span class="sad-settings__label">移动前确认</span>
       <span class="sad-settings__hint">拖拽移动时先确认；可在确认框中勾选“不再提示”，再从这里重新开启。</span>
     </span>
@@ -73,6 +101,7 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
     点击标题右侧的图钉可置顶当前层级，置顶状态会自动保存。<br>
     标题栏的排序下拉只影响当前目录显示，切回“文档树顺序”或切换文档即恢复。<br>
     快速目录显示整个工作空间，并自动展开、定位当前文档；搜索时用面包屑区分同名文档。<br>
+    标题大纲显示在文档右侧，按 H1–H6 分级；开启时隐藏原生阅读滚动条，收起后只保留右侧把手。<br>
     目录是阅读辅助浮层，不会写入正文；旧版目录块可在面板顶部清理。
   </div>
 </div>
@@ -123,6 +152,26 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
         autoExpand.addEventListener("change", syncDepthState);
         syncDepthState();
     }
+    const outline = dialog.element.querySelector("#sad-show-outline");
+    const outlineText = dialog.element.querySelector("#sad-outline-text");
+    const outlineFollow = dialog.element.querySelector("#sad-outline-follow");
+    const outlineWidth = dialog.element.querySelector("#sad-outline-width");
+    const outlineGroup = dialog.element.querySelector("[data-sad-outline-group]");
+    const syncOutlineState = () => {
+        const enabled = Boolean(outline && outline.checked);
+        [outlineText, outlineFollow, outlineWidth].forEach((input) => {
+            if (input) {
+                input.disabled = !enabled;
+            }
+        });
+        if (outlineGroup) {
+            outlineGroup.classList.toggle("is-disabled", !enabled);
+        }
+    };
+    if (outline) {
+        outline.addEventListener("change", syncOutlineState);
+        syncOutlineState();
+    }
     save.addEventListener("click", async () => {
         const number = (selector, fallback) => {
             const input = dialog.element.querySelector(selector);
@@ -133,6 +182,7 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
         const createdTime = dialog.element.querySelector("#sad-show-created-time");
         const references = dialog.element.querySelector("#sad-show-references");
         const tags = dialog.element.querySelector("#sad-show-tags");
+        const outline = dialog.element.querySelector("#sad-show-outline");
         const moveConfirm = dialog.element.querySelector("#sad-confirm-move");
         const next = normalizeConfig({
             maxDepth: number("#sad-max-depth", config.maxDepth),
@@ -143,6 +193,15 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
             showCreatedTime: createdTime ? createdTime.checked : config.showCreatedTime,
             showReferencedDocs: references ? references.checked : config.showReferencedDocs,
             showDocumentTags: tags ? tags.checked : config.showDocumentTags,
+            showOutlinePanel: outline ? outline.checked : config.showOutlinePanel,
+            showOutlineText: outlineText ? outlineText.checked : config.showOutlineText,
+            outlineFollow: outlineFollow ? outlineFollow.checked : config.outlineFollow,
+            outlineWidth: clampInt(
+                outlineWidth ? outlineWidth.value : config.outlineWidth,
+                200,
+                340,
+                config.outlineWidth
+            ),
             confirmMove: moveConfirm ? moveConfirm.checked : config.confirmMove,
         });
         try {

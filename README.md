@@ -2,7 +2,7 @@ English | [中文](https://github.com/chenrongchaogiveme/siyuan-auto-directory/b
 
 # Auto Directory
 
-Version `1.3.0` · Requires SiYuan `3.8.0+`
+Version `1.4.0` · Requires SiYuan `3.8.0+`, adds a right-side heading outline.
 
 Show a live directory of real child documents and documents referenced in the body above the current SiYuan document, without writing anything into the document.
 
@@ -43,6 +43,7 @@ The plugin renders in the normal DOM above `.protyle-content`. It looks like it 
 - Optional default expansion; large directories can start collapsed.
 - Refreshes automatically after child documents are added, deleted, renamed, moved, or references change.
 - Detects directory blocks created by older versions, hides them, and offers cleanup in the panel.
+- Right-side heading outline: shows the current document's H1–H6 headings in a reserved right gutter, with level-scaled bars and a bold current heading. It follows reading scroll and cursor movement, jumps on click, has top/bottom buttons, and collapses to a side handle. When the outline overflows, an expand-all button shows every heading at once and the panel re-centers around the longer list. While enabled it hides SiYuan's native reading scrollbar and restores it when disabled.
 
 ## Related plugin
 
@@ -55,6 +56,7 @@ I also maintain [QuickAdd](https://github.com/chenrongchaogiveme/siyuan-quickadd
 - `src/api.js`: SiYuan kernel APIs
 - `src/workspace.js`: workspace-wide tree building, `sort.json` ordering, and current-document lookup
 - `src/overlay.js`: quick-directory overlay (tree expansion, search, keyboard handling)
+- `src/outline.js`: right-side heading outline (H1–H6 levels, scroll/cursor following, jump and collapse)
 - `src/tree.js`: document tree building, pin sorting, tag merging, reference merging, and signatures
 - `src/renderer.js`: renders only visible levels and a small number of inline references
 - `src/panel.js`: overlay lifecycle, expand, open, and delete
@@ -101,6 +103,7 @@ Open settings from the list icon on the right side of the top bar:
 - Show created time (when off, it remains in the title tooltip)
 - Show document tags (single tags on the right; multiple tags wrap below the title)
 - Show documents referenced in the body (when off, only real child documents are shown)
+- Show heading outline (right-side H1–H6 outline; hides SiYuan's native reading scrollbar while enabled and restores it when disabled)
 - Confirm before moving (when off, drag-and-drop moves run immediately; you can also disable the prompt in the first move dialog)
 - Quick directory shortcut: default `Ctrl+Alt+D`, managed by SiYuan; change it in SiYuan Settings → Shortcuts by searching for “Quick Directory”
 
@@ -111,6 +114,7 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Known limitations
 
 - The directory is a reading aid overlay. It is not exported to Markdown or PDF and is not written into the document.
+- The heading outline hides SiYuan's native reading scrollbar while it is shown; use the outline card or the mouse wheel to navigate. The scrollbar returns as soon as the outline is disabled or the document has no headings.
 - References are read from SiYuan's `refs` index first, which covers notes inside the directory. If the index is temporarily unavailable, it falls back to the current editor DOM.
 - If a sibling position conflicts with SiYuan's custom sorting, the plugin asks you to adjust the document-tree sorting rule instead of silently clearing your custom order.
 - Temporary sorting is view-only and resets when you switch documents; it does not reorder the SiYuan document tree.
@@ -118,6 +122,16 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Changelog
 
 Newest version first.
+
+### 1.4.0
+
+- Added: right-side heading outline for the current document. It shows H1–H6 with level-scaled bars, follows the current heading while scrolling or moving the cursor, jumps on click, provides top/bottom buttons, and collapses to a side handle.
+- Added: while the outline is shown it hides SiYuan's native reading scrollbar; disabling the outline or opening a document without headings restores it.
+- Added: "Show heading outline" setting (off by default). The panel is 240px wide, reserves a right gutter so it never covers body text, and adapts to the active light/dark theme.
+- Added: when the outline overflows, an expand-all button reveals every heading at once; the panel stays vertically centered and the top/bottom buttons follow the new length. Re-clicking returns to the compact scrolling box. All icon buttons show a tooltip on hover.
+- Improved: tighter rows (23px, narrower indents) and uniform-length bars; only the current heading's bar grows and turns dark.
+- Improved: hovering a heading row shows an "H level · full title" bubble, so truncated titles can still be read in full.
+- Fixed: the expanded panel no longer collides with SiYuan's top-right document toolbar; go-to-bottom is stable across repeated clicks and highlights the last heading once the document end is reached.
 
 ### 1.3.0
 

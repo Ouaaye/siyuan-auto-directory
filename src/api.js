@@ -198,6 +198,32 @@ LIMIT 5000`,
     return rows;
 }
 
+export async function queryDocOutline(docId) {
+    const id = String(docId == null ? "" : docId);
+    if (!id) {
+        return [];
+    }
+    const data = await readPost("/api/outline/getDocOutline", {id});
+    if (Array.isArray(data)) {
+        return data;
+    }
+    if (data && Array.isArray(data.blocks)) {
+        return data.blocks;
+    }
+    return [];
+}
+
+export async function queryHeadingRows(docId) {
+    const id = escapeSql(docId);
+    if (!id) {
+        return [];
+    }
+    const rows = await readPost("/api/query/sql", {
+        stmt: `SELECT id, content, subtype, sort FROM blocks WHERE type = 'h' AND root_id = '${id}' ORDER BY sort ASC`,
+    });
+    return Array.isArray(rows) ? rows : [];
+}
+
 export async function listDocTree(notebook, path, silent = false) {
     const data = await post("/api/filetree/listDocTree", {notebook, path}, silent);
     return Array.isArray(data) ? data : (data && Array.isArray(data.tree) ? data.tree : []);

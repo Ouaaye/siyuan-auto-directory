@@ -865,8 +865,8 @@
 
 .sad-settings {
   display: grid;
-  gap: 16px;
-  padding: 10px 24px 6px;
+  gap: 10px;
+  padding: 8px 20px 4px;
   max-height: calc(100vh - 220px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -885,13 +885,13 @@
 .sad-settings__label {
   color: var(--b3-theme-on-background, #d9e1eb);
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.35;
 }
 
 .sad-settings__hint {
   color: var(--b3-theme-on-surface-light, #8996a8);
   font-size: 12px;
-  line-height: 1.65;
+  line-height: 1.45;
 }
 
 .sad-settings__divider {
@@ -904,14 +904,38 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 10px 0;
+  padding: 6px 0;
   cursor: pointer;
 }
 
 .sad-settings__toggle-text {
   display: grid;
   min-width: 0;
+  gap: 2px;
+}
+
+.sad-settings__group {
+  display: grid;
   gap: 4px;
+  margin: -4px 0 0 14px;
+  padding-left: 12px;
+  border-left: 2px solid color-mix(in srgb, var(--b3-border-color, rgba(127, 145, 170, .24)) 60%, transparent);
+}
+
+.sad-settings__group.is-disabled {
+  opacity: .55;
+}
+
+.sad-settings__toggle--sub {
+  padding: 4px 0;
+}
+
+.sad-settings__toggle--sub .sad-settings__label {
+  font-weight: 500;
+}
+
+.sad-settings__field--sub {
+  padding: 4px 0;
 }
 
 .sad-settings__toggle .b3-switch {
@@ -1152,4 +1176,373 @@
   border-top: 1px solid var(--b3-border-color, rgba(127, 145, 170, .24));
   color: var(--b3-theme-on-surface-light, #8996a8);
   font-size: 12px;
+}
+
+/* ---------- 右侧标题大纲 ---------- */
+
+.sad-outline {
+  --sad-outline-border: var(--b3-border-color, rgba(127, 145, 170, .24));
+  --sad-outline-text: color-mix(in srgb, var(--b3-theme-on-background, #1a1a18) 42%, transparent);
+  --sad-outline-text-hover: color-mix(in srgb, var(--b3-theme-on-background, #1a1a18) 68%, transparent);
+  --sad-outline-text-current: var(--b3-theme-on-background, #1a1a18);
+  --sad-outline-bar: var(--b3-border-color, rgba(127, 145, 170, .4));
+  --sad-outline-bar-hover: color-mix(in srgb, var(--b3-theme-on-background, #1a1a18) 42%, transparent);
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  z-index: 4;
+  width: var(--sad-outline-width, 240px);
+  max-width: calc(100% - 28px);
+  color: var(--sad-outline-text-current);
+  font-family: var(--b3-font-family, inherit);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.sad-outline__card {
+  pointer-events: auto;
+}
+
+.sad-outline__card {
+  position: relative;
+  z-index: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+
+.sad-outline__collapse,
+.sad-outline__tools,
+.sad-outline__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 2px 0;
+  margin: 0;
+  border: none;
+  min-height: 30px;
+}
+
+/* 收起时只隐藏标题列表；展开/收起、回到顶部、去到底部三个按钮都保留。
+   必须给确定宽度：绝对定位 + width:auto 会收缩，而内层卡片 width:100%
+   依赖父宽度，两者互相依赖会算成 0，导致收起后整块面板消失。
+   位置保持与展开态一致的垂直居中，不再锚定到编辑器顶部。 */
+.sad-outline.is-collapsed {
+  width: 36px;
+}
+
+.sad-outline.is-collapsed .sad-outline__rows {
+  display: none;
+}
+
+.sad-outline.is-collapsed .sad-outline__collapse,
+.sad-outline.is-collapsed .sad-outline__tools,
+.sad-outline.is-collapsed .sad-outline__foot {
+  justify-content: center;
+  gap: 0;
+}
+
+.sad-outline__tool {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  transition: background .15s;
+}
+
+.sad-outline__tool svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--sad-outline-text);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke .15s;
+}
+
+.sad-outline__tool:hover {
+  background: var(--b3-list-hover, color-mix(in srgb, var(--b3-theme-on-background, #1a1a18) 7%, transparent));
+}
+
+.sad-outline__tool:hover svg {
+  stroke: var(--sad-outline-text-current);
+}
+
+.sad-outline__tool:focus-visible {
+  outline: 2px solid var(--b3-theme-primary, #3575f0);
+  outline-offset: 1px;
+}
+
+/* 悬停提示：面板贴着右边，气泡一律向左展开，箭头指向按钮。
+   用 data-tip 而不是 title，避免原生提示延迟出现、和气泡重复。 */
+.sad-outline__tool::after {
+  content: attr(data-tip);
+  position: absolute;
+  right: calc(100% + 9px);
+  top: 50%;
+  z-index: 5;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--b3-tooltips-background, #3b3b3b);
+  color: var(--b3-tooltips-color, #fff);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(3px, -50%);
+  pointer-events: none;
+  transition: opacity .12s ease, transform .12s ease;
+}
+
+.sad-outline__tool::before {
+  content: "";
+  position: absolute;
+  right: calc(100% + 3px);
+  top: 50%;
+  z-index: 5;
+  width: 6px;
+  height: 8px;
+  background: var(--b3-tooltips-background, #3b3b3b);
+  clip-path: polygon(0 0, 0 100%, 100% 50%);
+  opacity: 0;
+  transform: translate(3px, -50%);
+  pointer-events: none;
+  transition: opacity .12s ease, transform .12s ease;
+}
+
+.sad-outline__tool:hover::after,
+.sad-outline__tool:hover::before {
+  opacity: 1;
+  transform: translate(0, -50%);
+  transition-delay: .18s;
+}
+
+/* 作者样式里的 display:flex 会盖掉浏览器对 [hidden] 的 display:none，必须显式声明。 */
+.sad-outline__tool[hidden] {
+  display: none;
+}
+
+/* 标题行的悬停提示：显示级别 + 完整标题（行内文字可能被省略号截断）。
+   气泡实际渲染在 .sad-outline__hover（见上方），行内只保留 hover 触发。 */
+
+.sad-outline__rows {
+  position: relative;
+  max-height: min(210px, calc(100vh - 250px));
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--b3-scroll-color, rgba(128, 128, 128, .35)) transparent;
+  transition: max-height .22s ease;
+}
+
+/* 标题行的悬停提示放在 .sad-outline（rows 的兄弟层），避免被 rows 的
+   overflow 裁掉；位置由 JS 按 hover 行写入 CSS 变量。 */
+.sad-outline__hover {
+  position: absolute;
+  right: calc(100% + 9px);
+  top: var(--sad-hover-y, 50%);
+  z-index: 5;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--b3-tooltips-background, #3b3b3b);
+  color: var(--b3-tooltips-color, #fff);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(3px, -50%);
+  pointer-events: none;
+  transition: opacity .12s ease, transform .12s ease;
+}
+
+.sad-outline__hover::before {
+  content: "";
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 6px;
+  height: 8px;
+  background: inherit;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.sad-outline.is-hovering .sad-outline__hover {
+  opacity: 1;
+  transform: translate(0, -50%);
+  transition-delay: .18s;
+}
+
+/* 展开全部：210px 的滚动框放成内容高度；上限由 JS 按编辑器高度写入，
+   避免分屏时超出编辑器。 */
+.sad-outline.is-expanded .sad-outline__rows {
+  max-height: var(--sad-outline-expanded-max, calc(100vh - 170px));
+}
+
+.sad-outline__rows::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sad-outline__rows::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--b3-scroll-color, rgba(128, 128, 128, .35));
+}
+
+.sad-outline__rows::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sad-outline__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 23px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sad-outline-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  --bar-w: 16px;
+  --bar-h: 2px;
+}
+
+
+.sad-outline__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: .01em;
+}
+
+.sad-outline__row.lv2 .sad-outline__text { padding-left: 10px; }
+.sad-outline__row.lv3 .sad-outline__text { padding-left: 19px; }
+.sad-outline__row.lv4 .sad-outline__text { padding-left: 28px; }
+.sad-outline__row.lv5 .sad-outline__text { padding-left: 37px; }
+.sad-outline__row.lv6 .sad-outline__text { padding-left: 46px; }
+
+.sad-outline.is-text-hidden {
+  width: min(var(--sad-outline-width, 240px), 96px);
+}
+
+.sad-outline.is-text-hidden .sad-outline__text {
+  display: none;
+}
+
+.sad-outline.is-text-hidden .sad-outline__row {
+  justify-content: flex-end;
+  padding-right: 6px;
+}
+
+.sad-outline__bar {
+  flex: 0 0 auto;
+  width: var(--bar-w);
+  height: var(--bar-h);
+  border-radius: 1px;
+  background: var(--sad-outline-bar);
+  transition: width .15s, height .15s, background .15s;
+}
+
+.sad-outline__row:hover:not(.is-current) {
+  color: var(--sad-outline-text-hover);
+  background: var(--b3-list-hover, color-mix(in srgb, var(--b3-theme-on-background, #1a1a18) 7%, transparent));
+}
+
+.sad-outline__row:hover:not(.is-current) .sad-outline__bar {
+  background: var(--sad-outline-bar-hover);
+}
+
+.sad-outline__row.is-current {
+  color: var(--sad-outline-text-current);
+  font-weight: 700;
+}
+
+.sad-outline__row.is-current .sad-outline__text {
+  letter-spacing: .02em;
+}
+
+.sad-outline__row.is-current .sad-outline__bar {
+  width: calc(var(--bar-w) + 14px);
+  height: 3px;
+  border-radius: 2px;
+  background: var(--sad-outline-text-current);
+}
+
+.sad-outline__row:focus-visible {
+  border-radius: 6px;
+  outline: 2px solid var(--b3-theme-primary, #3575f0);
+  outline-offset: -2px;
+}
+
+/* 大纲开启时隐藏思源原生阅读滚动条；关闭后类名移除，自动还原。 */
+.sad-outline-hide-scrollbar {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.sad-outline-hide-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.sad-outline-active .protyle-content {
+  scrollbar-width: none;
+  padding-right: var(--sad-outline-reserve, 260px);
+  transition: padding-right .18s ease;
+}
+
+.sad-outline-active .protyle-content::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* 思源原生的阅读进度条（.protyle-scroll）也一并隐藏，关闭大纲后自动恢复。 */
+.sad-outline-active .protyle-scroll {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sad-outline__rows {
+    scroll-behavior: auto;
+    transition: none;
+  }
+
+  .sad-outline__row,
+  .sad-outline__bar,
+  .sad-outline__tool,
+  .sad-outline__tool svg,
+  .sad-outline__tool::before,
+  .sad-outline__tool::after {
+    transition: none;
+  }
 }

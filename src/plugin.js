@@ -7,7 +7,9 @@ import {
     listDocTreeRange,
     listNotebooks,
     readNotebookSortMap,
+    queryDocOutline,
     queryDocRows,
+    queryHeadingRows,
     queryIncomingReferenceRows,
     queryReferenceRows,
     queryTagRows,
@@ -26,6 +28,7 @@ import { loadLegacyBlocks } from "./legacy.js";
 import { appendNavigationOrigin } from "./navigation.js";
 import { DirectoryPanel } from "./panel.js";
 import { DirectoryOverlay } from "./overlay.js";
+import { buildDocOutline, buildOutline, collectDomHeadings, OutlinePanel } from "./outline.js";
 import { buildWorkspaceForest } from "./workspace.js";
 import {
     addReference,
@@ -46,9 +49,12 @@ export class AutoDirectoryPlugin extends Plugin {
         this.config = {...DEFAULT_CONFIG};
         this.pins = new Set();
         this.panels = new Map();
+        this.outlinePanels = new Map();
         this.timers = new Map();
         this.busy = new Set();
         this.pending = new Set();
+        this.outlineBusy = new Set();
+        this.outlinePending = new Set();
         this.protyles = new Set();
         this.navigationStacks = new Map();
         this.overlay = null;
@@ -130,8 +136,12 @@ export class AutoDirectoryPlugin extends Plugin {
         this.timers.clear();
         this.panels.forEach((panel) => panel.destroy());
         this.panels.clear();
+        this.outlinePanels.forEach((panel) => panel.destroy());
+        this.outlinePanels.clear();
         this.busy.clear();
         this.pending.clear();
+        this.outlineBusy.clear();
+        this.outlinePending.clear();
         this.protyles.clear();
         this.navigationStacks.clear();
     }
@@ -146,6 +156,10 @@ export class AutoDirectoryPlugin extends Plugin {
         const currentId = documentIdOf(protyle);
         if (panel && currentId && panel.context.id !== currentId) {
             panel.showLoading(currentId);
+        }
+        const outline = this.outlinePanels.get(protyle);
+        if (outline && currentId && outline.context.id !== currentId) {
+            this.removeOutline(protyle);
         }
         this.schedule(protyle, 80);
     }
@@ -178,6 +192,7 @@ export class AutoDirectoryPlugin extends Plugin {
             this.timers.delete(protyle);
         }
         this.removePanel(protyle);
+        this.removeOutline(protyle);
         this.protyles.delete(protyle);
     }
 
@@ -192,10 +207,97 @@ export class AutoDirectoryPlugin extends Plugin {
         }
         this.timers.set(protyle, setTimeout(() => {
             this.timers.delete(protyle);
-            this.refresh(protyle).catch((error) => {
+            this.refreshAll(protyle).catch((error) => {
                 console.warn("[siyuan-auto-directory] 刷新目录失败", error);
             });
         }, delay));
+    }
+
+    async refreshAll(protyle, options = {}) {
+        const results = await Promise.allSettled([
+            this.refresh(protyle, options),
+            this.refreshOutline(protyle),
+        ]);
+        results.forEach((result) => {
+            if (result.status === "rejected") {
+                console.warn("[siyuan-auto-directory] 刷新面板失败", result.reason);
+            }
+        });
+    }
+
+    async refreshOutline(protyle) {
+        if (!this.config.showOutlinePanel) {
+            this.removeOutline(protyle);
+            return;
+        }
+        if (!isUsableProtyle(protyle)) {
+            this.removeOutline(protyle);
+            return;
+        }
+        if (this.outlineBusy.has(protyle)) {
+            this.outlinePending.add(protyle);
+            return;
+        }
+        if (!documentIdOf(protyle)) {
+            this.removeOutline(protyle);
+            return;
+        }
+        this.outlineBusy.add(protyle);
+        try {
+            const context = await this.resolveContext(protyle);
+            if (!context) {
+                this.removeOutline(protyle);
+                return;
+            }
+            if (!isCurrentDocument(protyle, context.id)) {
+                this.schedule(protyle, 30);
+                return;
+            }
+            let headings = [];
+            try {
+                headings = buildDocOutline(await queryDocOutline(context.id));
+            } catch (error) {
+                console.warn("[siyuan-auto-directory] 查询标题大纲失败，尝试编辑器 DOM", error);
+            }
+            if (!headings.length) {
+                headings = collectDomHeadings(protyle);
+            }
+            if (!headings.length) {
+                try {
+                    headings = buildOutline(await queryHeadingRows(context.id));
+                } catch (error) {
+                    console.warn("[siyuan-auto-directory] 查询标题失败", error);
+                    return;
+                }
+            }
+            if (!isUsableProtyle(protyle) || !isCurrentDocument(protyle, context.id)) {
+                return;
+            }
+            if (!headings.length) {
+                this.removeOutline(protyle);
+                return;
+            }
+            const panel = this.outlinePanels.get(protyle);
+            if (panel) {
+                panel.update(context, headings);
+            } else {
+                this.outlinePanels.set(protyle, new OutlinePanel(this, protyle, context, headings));
+            }
+        } finally {
+            this.outlineBusy.delete(protyle);
+            if (this.outlinePending.delete(protyle)) {
+                this.schedule(protyle, 60);
+            }
+        }
+    }
+
+    removeOutline(protyle) {
+        const panel = this.outlinePanels.get(protyle);
+        if (!panel) {
+            return;
+        }
+        panel.destroy();
+        this.outlinePanels.delete(protyle);
     }
 
     async resolveContext(protyle) {

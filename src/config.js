@@ -20,5 +20,9 @@ export function normalizeConfig(input) {
         showCreatedTime: source.showCreatedTime === true,
         showUpdatedTime: source.showUpdatedTime !== false,
         confirmMove: source.confirmMove !== false,
+        showOutlinePanel: source.showOutlinePanel === true,
+        showOutlineText: source.showOutlineText !== false,
+        outlineFollow: source.outlineFollow !== false,
+        outlineWidth: clampInt(source.outlineWidth, 200, 340, DEFAULT_CONFIG.outlineWidth),
     };
 }
