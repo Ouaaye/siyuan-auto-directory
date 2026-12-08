@@ -1559,17 +1559,6 @@ function renderTags(tags, config, variant = "inline") {
   return `<span class="${classes}" title="\u6807\u7B7E\uFF1A${escapeHtml(title)}">${visible.map((tag) => `<span class="siyuan-auto-directory__tag">#${escapeHtml(tag)}</span>`).join("")}${hidden > 0 ? `<span class="siyuan-auto-directory__tag siyuan-auto-directory__tag--more" title="\u8FD8\u6709 ${hidden} \u4E2A\u6807\u7B7E">+${hidden}</span>` : ""}</span>`;
 }
 var PIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
-var CHECK_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5l2.4 2.4 4.6-5.8"/></svg>';
-function renderReadDot(node, markers) {
-  if (!markers.length) {
-    return "";
-  }
-  const first = markers[0];
-  const on = Boolean(node.readMarkers && node.readMarkers[first.name]);
-  const labelOn = first.read;
-  const labelOff = first.unread ? `\u6807\u8BB0\u4E3A${first.unread}` : `\u6807\u8BB0\u4E3A\u300C${first.read}\u300D`;
-  return `<button class="sad-read-dot${on ? " is-done" : ""}" type="button" data-sad-read="${escapeHtml(first.name)}" data-sad-read-id="${escapeHtml(node.id)}" aria-pressed="${on}" title="${on ? `\u53D6\u6D88\u300C${labelOn}\u300D` : labelOff}" aria-label="${on ? `\u53D6\u6D88\u300C${labelOn}\u300D` : labelOff}\uFF1A${escapeHtml(node.title)}">${CHECK_ICON}</button>`;
-}
 function renderReadBadges(node, markers) {
   if (!markers.length) {
     return "";
@@ -1734,8 +1723,7 @@ ${timeDetail}` : ""}`;
       <svg aria-hidden="true"><use xlink:href="#iconRight"></use></svg>
     </button>` : `<span class="siyuan-auto-directory__toggle" aria-hidden="true"></span>`;
   const markers = Array.isArray(state.readMarkers) ? state.readMarkers : [];
-  const readDot = markers.length && !node.external ? renderReadDot(node, markers) : "";
-  const readBadges = markers.length ? renderReadBadges(node, markers) : "";
+  const readBadges = markers.length && !node.external ? renderReadBadges(node, markers) : "";
   const firstMarker = markers[0];
   const readDone = Boolean(firstMarker && firstMarker.unread && node.readMarkers && node.readMarkers[firstMarker.name]);
   return `<div class="siyuan-auto-directory__node" data-sad-node="${escapeHtml(node.id)}" data-sad-depth="${depth}">
@@ -1744,7 +1732,6 @@ ${timeDetail}` : ""}`;
       <input type="checkbox" data-sad-select="${escapeHtml(node.id)}" ${selected ? "checked" : ""} aria-label="\u9009\u62E9\uFF1A${escapeHtml(node.title)}">
     </label>
     ${toggle}
-    ${readDot}
     <div class="siyuan-auto-directory__row-main">
       <div class="siyuan-auto-directory__row-main-title">
         <button class="siyuan-auto-directory__name" type="button" data-sad-open="${escapeHtml(node.id)}" title="${escapeHtml(openTitle)}">${escapeHtml(node.title)}</button>
@@ -2493,6 +2480,7 @@ var DirectoryPanel = class {
       } else {
         delete node.readMarkers[markerName];
       }
+      this.plugin.noteMarkerPending(nodeId, markerName, turningOn);
       this.render();
     } catch (error) {
       console.error("[siyuan-auto-directory] \u5207\u6362\u9605\u8BFB\u6807\u8BB0\u5931\u8D25", nodeId, error);
@@ -3899,6 +3887,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     this.workspaceForest = null;
     this.workspaceForestAt = 0;
     this.lastForceRefreshAt = 0;
+    this.markerPending = /* @__PURE__ */ new Map();
     this.onProtyleEvent = this.onProtyleEvent.bind(this);
     this.onWsMain = this.onWsMain.bind(this);
     this.onGlobalKeydown = this.onGlobalKeydown.bind(this);
@@ -4272,6 +4261,39 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     const names = markers.map((marker) => marker.name);
     const rows = await queryReadMarkerRows(Array.from(tree.index.keys()), names).catch(() => []);
     applyReadMarkers(tree, rows, names);
+    this.confirmMarkerPending(tree);
+    if (this.markerPending.size) {
+      tree.index.forEach((node, id) => {
+        const pending = this.markerPending.get(id);
+        if (pending) {
+          node.readMarkers = { ...node.readMarkers, ...pending };
+        }
+      });
+    }
+  }
+  // 记录乐观状态；收到 SQL 确认（读取结果与之一致）后清除。
+  noteMarkerPending(nodeId, name, on) {
+    const current = this.markerPending.get(nodeId) || {};
+    current[name] = on;
+    this.markerPending.set(nodeId, current);
+  }
+  confirmMarkerPending(tree) {
+    if (!this.markerPending.size || !tree || !tree.index) {
+      return;
+    }
+    tree.index.forEach((node, id) => {
+      const pending = this.markerPending.get(id);
+      if (!pending) {
+        return;
+      }
+      const confirmed = Object.entries(pending).every(([name, on]) => {
+        const actual = Boolean(node.readMarkers && node.readMarkers[name]);
+        return actual === Boolean(on) || actual;
+      });
+      if (confirmed) {
+        this.markerPending.delete(id);
+      }
+    });
   }
   async mergeDocumentTags(tree) {
     let rows = [];

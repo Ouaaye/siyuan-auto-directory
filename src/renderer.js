@@ -79,20 +79,9 @@ function renderTags(tags, config, variant = "inline") {
 
 const PIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
 
-const CHECK_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5l2.4 2.4 4.6-5.8"/></svg>';
 
 // 阅读标记：readMarkers 形如 {read: true}；markers 是配置里的标记定义列表。
-function renderReadDot(node, markers) {
-    if (!markers.length) {
-        return "";
-    }
-    // 行首状态点只反映第一个标记的开关状态（多标记时胶囊承担区分职责）。
-    const first = markers[0];
-    const on = Boolean(node.readMarkers && node.readMarkers[first.name]);
-    const labelOn = first.read;
-    const labelOff = first.unread ? `标记为${first.unread}` : `标记为「${first.read}」`;
-    return `<button class="sad-read-dot${on ? " is-done" : ""}" type="button" data-sad-read="${escapeHtml(first.name)}" data-sad-read-id="${escapeHtml(node.id)}" aria-pressed="${on}" title="${on ? `取消「${labelOn}」` : labelOff}" aria-label="${on ? `取消「${labelOn}」` : labelOff}：${escapeHtml(node.title)}">${CHECK_ICON}</button>`;
-}
+// 触发点只有右侧胶囊（未点亮的为幽灵胶囊，悬停行浮现）。
 
 function renderReadBadges(node, markers) {
     if (!markers.length) {
@@ -293,8 +282,7 @@ function renderNode(node, depth, state, config) {
     </button>`
         : `<span class="siyuan-auto-directory__toggle" aria-hidden="true"></span>`;
     const markers = Array.isArray(state.readMarkers) ? state.readMarkers : [];
-    const readDot = markers.length && !node.external ? renderReadDot(node, markers) : "";
-    const readBadges = markers.length ? renderReadBadges(node, markers) : "";
+    const readBadges = markers.length && !node.external ? renderReadBadges(node, markers) : "";
     // 划线淡显只属于「读完了」：第一个（双状态）标记点亮时；单标记如「重点」点亮不划线。
     const firstMarker = markers[0];
     const readDone = Boolean(firstMarker && firstMarker.unread && node.readMarkers && node.readMarkers[firstMarker.name]);
@@ -305,7 +293,6 @@ function renderNode(node, depth, state, config) {
       <input type="checkbox" data-sad-select="${escapeHtml(node.id)}" ${selected ? "checked" : ""} aria-label="选择：${escapeHtml(node.title)}">
     </label>
     ${toggle}
-    ${readDot}
     <div class="siyuan-auto-directory__row-main">
       <div class="siyuan-auto-directory__row-main-title">
         <button class="siyuan-auto-directory__name" type="button" data-sad-open="${escapeHtml(node.id)}" title="${escapeHtml(openTitle)}">${escapeHtml(node.title)}</button>

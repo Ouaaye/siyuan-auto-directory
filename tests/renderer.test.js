@@ -312,12 +312,10 @@ test("read markers render dots, badges, and toolbar filter", () => {
     ]};
     const config = {maxDepth: 0, defaultExpandedDepth: 4, showChildCount: true, showReferencedDocs: true, readMarkers: state.readMarkers};
     const html = renderPanelHtml(model, state, config);
-    // 行首状态点：已读的 a 有 is-done
-    assert.match(html, /sad-read-dot is-done[^>]*data-sad-read="read" data-sad-read-id="a"/);
-    assert.match(html, /sad-read-dot(?! is-done)[^>]*data-sad-read-id="a1"/);
-    // 右侧胶囊：a 显示已读，a1 显示未读
+    // 右侧胶囊：a 已读常驻；a1 未标记为幽灵胶囊（悬停浮现）
     assert.match(html, /sad-read-badge is-blue is-on[^>]*>已读</);
-    assert.match(html, /sad-read-badge is-blue(?! is-on)[^>]*>未读</);
+    assert.match(html, /sad-read-badge is-blue is-ghost[^>]*data-sad-read-id="a1"/);
+    assert.doesNotMatch(html, /sad-read-dot/);
     // 工具栏筛选
     assert.match(html, /data-sad-read-filter="all"/);
     assert.match(html, /data-sad-read-filter="unread:read"/);

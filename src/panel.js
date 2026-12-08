@@ -702,6 +702,8 @@ export class DirectoryPanel {
             } else {
                 delete node.readMarkers[markerName];
             }
+            // 记录乐观状态：SQL ial 索引有延迟，刷新重建树时以此兜底，避免丢胶囊。
+            this.plugin.noteMarkerPending(nodeId, markerName, turningOn);
             // 乐观更新：只重渲染面板，不触发全量刷新（避免和内核事务广播叠加）。
             this.render();
         } catch (error) {

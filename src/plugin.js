@@ -62,6 +62,9 @@ export class AutoDirectoryPlugin extends Plugin {
         this.workspaceForest = null;
         this.workspaceForestAt = 0;
         this.lastForceRefreshAt = 0;
+        // 刚写入还未被 SQL 索引确认的标记状态（nodeId -> Map<name, bool>）。
+        // 思源 SQL 的 ial 有写入延迟，刷新重建树时用这份缓存兜底，避免胶囊丢失。
+        this.markerPending = new Map();
         this.onProtyleEvent = this.onProtyleEvent.bind(this);
         this.onWsMain = this.onWsMain.bind(this);
         this.onGlobalKeydown = this.onGlobalKeydown.bind(this);
@@ -463,6 +466,42 @@ export class AutoDirectoryPlugin extends Plugin {
         const names = markers.map((marker) => marker.name);
         const rows = await queryReadMarkerRows(Array.from(tree.index.keys()), names).catch(() => []);
         applyReadMarkers(tree, rows, names);
+        this.confirmMarkerPending(tree);
+        // SQL 索引滞后：用最近一次点击的乐观状态覆盖，直到索引确认。
+        if (this.markerPending.size) {
+            tree.index.forEach((node, id) => {
+                const pending = this.markerPending.get(id);
+                if (pending) {
+                    node.readMarkers = {...node.readMarkers, ...pending};
+                }
+            });
+        }
+    }
+
+    // 记录乐观状态；收到 SQL 确认（读取结果与之一致）后清除。
+    noteMarkerPending(nodeId, name, on) {
+        const current = this.markerPending.get(nodeId) || {};
+        current[name] = on;
+        this.markerPending.set(nodeId, current);
+    }
+
+    confirmMarkerPending(tree) {
+        if (!this.markerPending.size || !tree || !tree.index) {
+            return;
+        }
+        tree.index.forEach((node, id) => {
+            const pending = this.markerPending.get(id);
+            if (!pending) {
+                return;
+            }
+            const confirmed = Object.entries(pending).every(([name, on]) => {
+                const actual = Boolean(node.readMarkers && node.readMarkers[name]);
+                return actual === Boolean(on) || actual; // 索引已出现该标记即视为确认
+            });
+            if (confirmed) {
+                this.markerPending.delete(id);
+            }
+        });
     }
 
     async mergeDocumentTags(tree) {
