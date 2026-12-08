@@ -2,7 +2,7 @@
   "name": "siyuan-auto-directory",
   "author": "chen",
   "url": "https://github.com/chenrongchaogiveme/siyuan-auto-directory",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "minAppVersion": "3.8.0",
   "backends": [
     "all"
@@ -15,8 +15,8 @@
     "zh-CN": "自动目录"
   },
   "description": {
-    "default": "Shows a live child-document and referenced-document tree above every document, plus a right-side H1–H6 heading outline, with per-level pinning, #tags, and temporary name/time sorting, without writing to the document.",
-    "zh-CN": "在当前文档上方显示真实子文档与逐篇引用目录，右侧显示 H1–H6 标题大纲，支持临时排序、层级置顶、文档 #标签、引用与被引用关系、拖拽移动、移动确认和多选删除，不写入正文。"
+    "default": "Shows a live child-document and referenced-document tree above every document, plus a right-side H1-H6 heading outline, with per-level pinning, #tags, reading markers (unread/read or custom tags via document custom attributes), temporary name/time sorting, and a sticky toolbar, without writing to the document.",
+    "zh-CN": "在当前文档上方显示真实子文档与逐篇引用目录，右侧显示 H1–H6 标题大纲，支持阅读标记（未读/已读或自定义 tag，存于文档自定义属性）、层级置顶、文档 #标签、引用与被引用关系、拖拽移动、移动确认、多选删除和吸顶工具栏，不写入正文。"
   },
   "readme": {
     "default": "README.md",
@@ -36,6 +36,7 @@
     "标签",
     "标题大纲",
     "排序",
-    "sort"
+    "sort",
+    "阅读标记"
   ]
 }
