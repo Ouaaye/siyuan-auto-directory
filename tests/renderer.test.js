@@ -325,11 +325,12 @@ test("read markers render dots, badges, and toolbar filter", () => {
 test("read filter hides rows that do not match", () => {
     const model = tree();
     model.index.get("a").readMarkers = {read: true};
+    model.index.get("a1").readMarkers = {read: false}; // a1 显式标为未读
     const state = {expanded: new Set(["a"]), selection: new Set(), page: new Map(), readFilter: "unread:read", readMarkers: [
         {name: "read", unread: "未读", read: "已读", color: "blue"},
     ]};
     const config = {maxDepth: 0, defaultExpandedDepth: 4, showChildCount: true, showReferencedDocs: true, readMarkers: state.readMarkers};
-    // unread 筛选：a 已读但子树里的 a1 未读，父级保留以保证层级完整
+    // unread 筛选只显示显式「未读」：a1 命中，父级 a 保留以保证层级完整
     const html = renderPanelHtml(model, state, config);
     assert.match(html, /data-sad-node="a1"/);
     assert.match(html, /data-sad-node="a"/);

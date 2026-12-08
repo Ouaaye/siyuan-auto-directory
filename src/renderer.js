@@ -80,21 +80,28 @@ function renderTags(tags, config, variant = "inline") {
 const PIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
 
 
-// 阅读标记：readMarkers 形如 {read: true}；markers 是配置里的标记定义列表。
-// 触发点只有右侧胶囊（未点亮的为幽灵胶囊，悬停行浮现）。
+// 阅读标记：readMarkers 形如 {read: true|false}（true=已读，false=显式未读，缺失=未标记）。
+// 触发点只有右侧胶囊。双状态标记为三态点击环：
+// 未标记（幽灵）→ 未读（橙色常驻）→ 已读（本色常驻）→ 未标记。
+// 单标记（未填未读文案）保持两态：未标记（幽灵）→ 已标记（常驻）。
 
 function renderReadBadges(node, markers) {
     if (!markers.length) {
         return "";
     }
-    // 每个标记都渲染一个胶囊：点亮的常驻显示「已读文案」；
-    // 未点亮的渲染为幽灵胶囊（透明占位），悬停行时浮现「未读/标记文案」供点亮。
-    // 这样「未读」不会强加给所有笔记——不碰它，行上就是干净的。
     return markers.map((marker) => {
-        const on = node.readMarkers && node.readMarkers[marker.name];
-        const role = on ? "read" : (marker.unread ? "unread" : "none");
-        const label = on ? marker.read : (marker.unread || marker.read);
-        return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : " is-ghost"}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${Boolean(on)}" title="${on ? `取消「${marker.read}」` : (marker.unread ? `标记为「${marker.unread}」` : `标记为「${marker.read}」`)}" aria-label="${label}：${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
+        const state = node.readMarkers ? node.readMarkers[marker.name] : undefined;
+        const on = state === true;
+        const isUnread = state === false && Boolean(marker.unread);
+        const ghost = !on && !isUnread;
+        const role = on ? "read" : (isUnread ? "unread" : "none");
+        const label = on ? marker.read : (isUnread ? marker.unread : (marker.unread || marker.read));
+        const title = on
+            ? `取消「${marker.read}」`
+            : (isUnread
+                ? `标为「${marker.read}」`
+                : (marker.unread ? `标记为「${marker.unread}」` : `标记为「${marker.read}」`));
+        return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}${isUnread ? " is-unread" : ""}${ghost ? " is-ghost" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${on ? "true" : "false"}" title="${title}" aria-label="${label}：${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
     }).join("");
 }
 
@@ -105,11 +112,13 @@ function markerCounts(tree, markers) {
     });
     tree.index.forEach((node) => {
         markers.forEach((marker) => {
-            const state = node.readMarkers && node.readMarkers[marker.name];
-            if (state) {
+            const state = node.readMarkers ? node.readMarkers[marker.name] : undefined;
+            if (state === true) {
                 counts[marker.name].read += 1;
-            } else if (!node.external && node.id !== tree.id) {
+            } else if (state === false && marker.unread) {
                 counts[marker.name].unread += 1;
+            } else if (state === undefined && !node.external && node.id !== tree.id) {
+                // 未标记的行不计入「未读」——未读是用户主动加的清单，不是默认状态。
             }
         });
     });
@@ -127,8 +136,8 @@ export function nodeMatchesReadFilter(node, filter) {
     }
     const kind = filter.slice(0, separator);
     const name = filter.slice(separator + 1);
-    const on = Boolean(node.readMarkers && node.readMarkers[name]);
-    return kind === "read" ? on : !on;
+    const state = node.readMarkers ? node.readMarkers[name] : undefined;
+    return kind === "read" ? state === true : state === false;
 }
 
 // 目录是树：父文档自身不匹配时，只要子树里有匹配项就保留父级（收起时能看到路径）。
@@ -285,7 +294,7 @@ function renderNode(node, depth, state, config) {
     const readBadges = markers.length && !node.external ? renderReadBadges(node, markers) : "";
     // 划线淡显只属于「读完了」：第一个（双状态）标记点亮时；单标记如「重点」点亮不划线。
     const firstMarker = markers[0];
-    const readDone = Boolean(firstMarker && firstMarker.unread && node.readMarkers && node.readMarkers[firstMarker.name]);
+    const readDone = Boolean(firstMarker && firstMarker.unread && node.readMarkers && node.readMarkers[firstMarker.name] === true);
 
     return `<div class="siyuan-auto-directory__node" data-sad-node="${escapeHtml(node.id)}" data-sad-depth="${depth}">
   <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}${readDone ? " is-read" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>

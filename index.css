@@ -1831,3 +1831,11 @@
   padding: 0 12px;
   font-size: 12px;
 }
+
+/* 显式未读：橙色提示胶囊（加入待读清单），与点亮的本色区分 */
+.sad-read-badge.is-unread {
+  border-color: color-mix(in srgb, #e8a13c 50%, var(--sad-border));
+  background: color-mix(in srgb, #e8a13c 13%, transparent);
+  color: #e8a13c;
+  opacity: 1;
+}

@@ -254,3 +254,13 @@ test("applyReadMarkers fills node.readMarkers", () => {
     assert.deepEqual(model.index.get("a").readMarkers, {read: true});
     assert.deepEqual(model.index.get("root").readMarkers, {});
 });
+
+test("parseReadMarkers distinguishes read (1) from explicit unread (0)", () => {
+    assert.deepEqual(
+        parseReadMarkers('{"custom-read":"1","custom-review":"0"}', ["read", "review"]),
+        {read: true, review: false}
+    );
+    // 缺失属性 = 未标记（不出现键）；其它值视为未标记
+    assert.deepEqual(parseReadMarkers('{"custom-read":"x"}', ["read"]), {});
+    assert.deepEqual(parseReadMarkers("{}", ["read"]), {});
+});

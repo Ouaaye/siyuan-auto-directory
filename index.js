@@ -1353,6 +1353,8 @@ function parseReadMarkers(ial, names) {
     const value = parsed[`custom-${name}`];
     if (value === "1" || value === 1 || value === true || value === "true") {
       result[name] = true;
+    } else if (value === "0" || value === 0 || value === false || value === "false") {
+      result[name] = false;
     }
   });
   return result;
@@ -1458,7 +1460,7 @@ function signature(tree, context, config) {
       node.external ? 1 : 0,
       node.pinned ? 1 : 0,
       (node.tags || []).join("~"),
-      Object.entries(node.readMarkers || {}).filter(([, value]) => value).map(([key]) => key).join("~"),
+      Object.entries(node.readMarkers || {}).map(([key, value]) => value === true ? key : value === false ? `!${key}` : "").filter(Boolean).join("~"),
       (node.referenceSources || []).map((source) => [
         source.id,
         source.title,
@@ -1564,10 +1566,14 @@ function renderReadBadges(node, markers) {
     return "";
   }
   return markers.map((marker) => {
-    const on = node.readMarkers && node.readMarkers[marker.name];
-    const role = on ? "read" : marker.unread ? "unread" : "none";
-    const label = on ? marker.read : marker.unread || marker.read;
-    return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : " is-ghost"}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${Boolean(on)}" title="${on ? `\u53D6\u6D88\u300C${marker.read}\u300D` : marker.unread ? `\u6807\u8BB0\u4E3A\u300C${marker.unread}\u300D` : `\u6807\u8BB0\u4E3A\u300C${marker.read}\u300D`}" aria-label="${label}\uFF1A${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
+    const state = node.readMarkers ? node.readMarkers[marker.name] : void 0;
+    const on = state === true;
+    const isUnread = state === false && Boolean(marker.unread);
+    const ghost = !on && !isUnread;
+    const role = on ? "read" : isUnread ? "unread" : "none";
+    const label = on ? marker.read : isUnread ? marker.unread : marker.unread || marker.read;
+    const title = on ? `\u53D6\u6D88\u300C${marker.read}\u300D` : isUnread ? `\u6807\u4E3A\u300C${marker.read}\u300D` : marker.unread ? `\u6807\u8BB0\u4E3A\u300C${marker.unread}\u300D` : `\u6807\u8BB0\u4E3A\u300C${marker.read}\u300D`;
+    return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}${isUnread ? " is-unread" : ""}${ghost ? " is-ghost" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${on ? "true" : "false"}" title="${title}" aria-label="${label}\uFF1A${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
   }).join("");
 }
 function markerCounts(tree, markers) {
@@ -1577,11 +1583,12 @@ function markerCounts(tree, markers) {
   });
   tree.index.forEach((node) => {
     markers.forEach((marker) => {
-      const state = node.readMarkers && node.readMarkers[marker.name];
-      if (state) {
+      const state = node.readMarkers ? node.readMarkers[marker.name] : void 0;
+      if (state === true) {
         counts[marker.name].read += 1;
-      } else if (!node.external && node.id !== tree.id) {
+      } else if (state === false && marker.unread) {
         counts[marker.name].unread += 1;
+      } else if (state === void 0 && !node.external && node.id !== tree.id) {
       }
     });
   });
@@ -1597,8 +1604,8 @@ function nodeMatchesReadFilter(node, filter) {
   }
   const kind = filter.slice(0, separator);
   const name = filter.slice(separator + 1);
-  const on = Boolean(node.readMarkers && node.readMarkers[name]);
-  return kind === "read" ? on : !on;
+  const state = node.readMarkers ? node.readMarkers[name] : void 0;
+  return kind === "read" ? state === true : state === false;
 }
 function subtreeMatches(node, filter) {
   if (nodeMatchesReadFilter(node, filter)) {
@@ -1725,7 +1732,7 @@ ${timeDetail}` : ""}`;
   const markers = Array.isArray(state.readMarkers) ? state.readMarkers : [];
   const readBadges = markers.length && !node.external ? renderReadBadges(node, markers) : "";
   const firstMarker = markers[0];
-  const readDone = Boolean(firstMarker && firstMarker.unread && node.readMarkers && node.readMarkers[firstMarker.name]);
+  const readDone = Boolean(firstMarker && firstMarker.unread && node.readMarkers && node.readMarkers[firstMarker.name] === true);
   return `<div class="siyuan-auto-directory__node" data-sad-node="${escapeHtml(node.id)}" data-sad-depth="${depth}">
   <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}${readDone ? " is-read" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
     <label class="siyuan-auto-directory__check" title="\u9009\u62E9\uFF1A${escapeHtml(node.title)}">
@@ -2466,21 +2473,38 @@ var DirectoryPanel = class {
     if (!marker || !node) {
       return;
     }
-    const turningOn = !(node.readMarkers && node.readMarkers[markerName]);
+    const current = node.readMarkers ? node.readMarkers[markerName] : void 0;
+    let next;
+    let attrValue;
+    if (marker.unread) {
+      if (current === void 0) {
+        next = false;
+        attrValue = "0";
+      } else if (current === false) {
+        next = true;
+        attrValue = "1";
+      } else {
+        next = void 0;
+        attrValue = "";
+      }
+    } else {
+      next = current === true ? void 0 : true;
+      attrValue = next === true ? "1" : "";
+    }
     if (button) {
       button.disabled = true;
     }
     try {
-      await setBlockAttrs(nodeId, { [`custom-${marker.name}`]: turningOn ? "1" : "" });
+      await setBlockAttrs(nodeId, { [`custom-${marker.name}`]: attrValue });
       if (!node.readMarkers) {
         node.readMarkers = {};
       }
-      if (turningOn) {
-        node.readMarkers[markerName] = true;
-      } else {
+      if (next === void 0) {
         delete node.readMarkers[markerName];
+      } else {
+        node.readMarkers[markerName] = next;
       }
-      this.plugin.noteMarkerPending(nodeId, markerName, turningOn);
+      this.plugin.noteMarkerPending(nodeId, markerName, next);
       this.render();
     } catch (error) {
       console.error("[siyuan-auto-directory] \u5207\u6362\u9605\u8BFB\u6807\u8BB0\u5931\u8D25", nodeId, error);
@@ -4265,16 +4289,36 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     if (this.markerPending.size) {
       tree.index.forEach((node, id) => {
         const pending = this.markerPending.get(id);
-        if (pending) {
-          node.readMarkers = { ...node.readMarkers, ...pending };
+        if (!pending) {
+          return;
         }
+        if (!node.readMarkers) {
+          node.readMarkers = {};
+        }
+        Object.entries(pending).forEach(([name, state]) => {
+          if (state === void 0) {
+            delete node.readMarkers[name];
+          } else {
+            node.readMarkers[name] = state;
+          }
+        });
       });
     }
   }
-  // 记录乐观状态；收到 SQL 确认（读取结果与之一致）后清除。
-  noteMarkerPending(nodeId, name, on) {
+  // 记录乐观状态（true=已读 / false=未读 / undefined=清除）；SQL 确认后清除。
+  noteMarkerPending(nodeId, name, state) {
+    if (state === void 0) {
+      const current2 = this.markerPending.get(nodeId);
+      if (current2) {
+        delete current2[name];
+        if (!Object.keys(current2).length) {
+          this.markerPending.delete(nodeId);
+        }
+      }
+      return;
+    }
     const current = this.markerPending.get(nodeId) || {};
-    current[name] = on;
+    current[name] = state;
     this.markerPending.set(nodeId, current);
   }
   confirmMarkerPending(tree) {
@@ -4287,8 +4331,8 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
         return;
       }
       const confirmed = Object.entries(pending).every(([name, on]) => {
-        const actual = Boolean(node.readMarkers && node.readMarkers[name]);
-        return actual === Boolean(on) || actual;
+        const actual = node.readMarkers ? node.readMarkers[name] : void 0;
+        return actual === on || on !== true && actual !== true;
       });
       if (confirmed) {
         this.markerPending.delete(id);

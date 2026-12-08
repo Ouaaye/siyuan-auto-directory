@@ -467,21 +467,41 @@ export class AutoDirectoryPlugin extends Plugin {
         const rows = await queryReadMarkerRows(Array.from(tree.index.keys()), names).catch(() => []);
         applyReadMarkers(tree, rows, names);
         this.confirmMarkerPending(tree);
-        // SQL 索引滞后：用最近一次点击的乐观状态覆盖，直到索引确认。
+        // SQL 索引滞后：用最近一次点击的乐观状态覆盖（含清除），直到索引确认。
         if (this.markerPending.size) {
             tree.index.forEach((node, id) => {
                 const pending = this.markerPending.get(id);
-                if (pending) {
-                    node.readMarkers = {...node.readMarkers, ...pending};
+                if (!pending) {
+                    return;
                 }
+                if (!node.readMarkers) {
+                    node.readMarkers = {};
+                }
+                Object.entries(pending).forEach(([name, state]) => {
+                    if (state === undefined) {
+                        delete node.readMarkers[name];
+                    } else {
+                        node.readMarkers[name] = state;
+                    }
+                });
             });
         }
     }
 
-    // 记录乐观状态；收到 SQL 确认（读取结果与之一致）后清除。
-    noteMarkerPending(nodeId, name, on) {
+    // 记录乐观状态（true=已读 / false=未读 / undefined=清除）；SQL 确认后清除。
+    noteMarkerPending(nodeId, name, state) {
+        if (state === undefined) {
+            const current = this.markerPending.get(nodeId);
+            if (current) {
+                delete current[name];
+                if (!Object.keys(current).length) {
+                    this.markerPending.delete(nodeId);
+                }
+            }
+            return;
+        }
         const current = this.markerPending.get(nodeId) || {};
-        current[name] = on;
+        current[name] = state;
         this.markerPending.set(nodeId, current);
     }
 
@@ -495,8 +515,9 @@ export class AutoDirectoryPlugin extends Plugin {
                 return;
             }
             const confirmed = Object.entries(pending).every(([name, on]) => {
-                const actual = Boolean(node.readMarkers && node.readMarkers[name]);
-                return actual === Boolean(on) || actual; // 索引已出现该标记即视为确认
+                const actual = node.readMarkers ? node.readMarkers[name] : undefined;
+                // 索引追上乐观值（含"已清除"：索引不再含 true）即确认。
+                return actual === on || (on !== true && actual !== true);
             });
             if (confirmed) {
                 this.markerPending.delete(id);

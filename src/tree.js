@@ -330,7 +330,8 @@ export function parseDocumentTags(value) {
     return tags;
 }
 
-// 从 ial JSON 串中提取 custom-<name> 属性，返回 {name: true} 形式。
+// 从 ial JSON 串中提取 custom-<name> 属性，返回 {name: true|false} 形式。
+// true = 已读（custom-x:"1"），false = 显式未读（custom-x:"0"），缺失 = 未标记。
 export function parseReadMarkers(ial, names) {
     let parsed = null;
     if (ial && typeof ial === "object") {
@@ -354,6 +355,8 @@ export function parseReadMarkers(ial, names) {
         const value = parsed[`custom-${name}`];
         if (value === "1" || value === 1 || value === true || value === "true") {
             result[name] = true;
+        } else if (value === "0" || value === 0 || value === false || value === "false") {
+            result[name] = false;
         }
     });
     return result;
@@ -490,7 +493,7 @@ export function signature(tree, context, config) {
             node.external ? 1 : 0,
             node.pinned ? 1 : 0,
             (node.tags || []).join("~"),
-            Object.entries(node.readMarkers || {}).filter(([, value]) => value).map(([key]) => key).join("~"),
+            Object.entries(node.readMarkers || {}).map(([key, value]) => value === true ? key : (value === false ? `!${key}` : "")).filter(Boolean).join("~"),
             (node.referenceSources || []).map((source) => [
                 source.id,
                 source.title,

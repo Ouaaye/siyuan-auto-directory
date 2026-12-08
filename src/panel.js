@@ -688,22 +688,41 @@ export class DirectoryPanel {
         if (!marker || !node) {
             return;
         }
-        const turningOn = !(node.readMarkers && node.readMarkers[markerName]);
+        // 三态点击环（双状态标记）：未标记 → 未读("0") → 已读("1") → 未标记("")。
+        // 单标记（未填未读文案）：未标记 → 已标记("1") → 未标记。
+        const current = node.readMarkers ? node.readMarkers[markerName] : undefined;
+        let next;
+        let attrValue;
+        if (marker.unread) {
+            if (current === undefined) {
+                next = false;
+                attrValue = "0";
+            } else if (current === false) {
+                next = true;
+                attrValue = "1";
+            } else {
+                next = undefined;
+                attrValue = "";
+            }
+        } else {
+            next = current === true ? undefined : true;
+            attrValue = next === true ? "1" : "";
+        }
         if (button) {
             button.disabled = true;
         }
         try {
-            await setBlockAttrs(nodeId, {[`custom-${marker.name}`]: turningOn ? "1" : ""});
+            await setBlockAttrs(nodeId, {[`custom-${marker.name}`]: attrValue});
             if (!node.readMarkers) {
                 node.readMarkers = {};
             }
-            if (turningOn) {
-                node.readMarkers[markerName] = true;
-            } else {
+            if (next === undefined) {
                 delete node.readMarkers[markerName];
+            } else {
+                node.readMarkers[markerName] = next;
             }
             // 记录乐观状态：SQL ial 索引有延迟，刷新重建树时以此兜底，避免丢胶囊。
-            this.plugin.noteMarkerPending(nodeId, markerName, turningOn);
+            this.plugin.noteMarkerPending(nodeId, markerName, next);
             // 乐观更新：只重渲染面板，不触发全量刷新（避免和内核事务广播叠加）。
             this.render();
         } catch (error) {
