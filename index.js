@@ -3912,6 +3912,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     this.workspaceForestAt = 0;
     this.lastForceRefreshAt = 0;
     this.markerPending = /* @__PURE__ */ new Map();
+    this.markerPendingAt = /* @__PURE__ */ new Map();
     this.onProtyleEvent = this.onProtyleEvent.bind(this);
     this.onWsMain = this.onWsMain.bind(this);
     this.onGlobalKeydown = this.onGlobalKeydown.bind(this);
@@ -4320,22 +4321,32 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     const current = this.markerPending.get(nodeId) || {};
     current[name] = state;
     this.markerPending.set(nodeId, current);
+    if (!this.markerPendingAt.has(nodeId)) {
+      this.markerPendingAt.set(nodeId, Date.now());
+    }
   }
   confirmMarkerPending(tree) {
     if (!this.markerPending.size || !tree || !tree.index) {
       return;
     }
+    const MIN_PENDING_MS = 2e3;
+    const now = Date.now();
     tree.index.forEach((node, id) => {
       const pending = this.markerPending.get(id);
       if (!pending) {
         return;
       }
+      const writtenAt = this.markerPendingAt.get(id) || 0;
+      if (now - writtenAt < MIN_PENDING_MS) {
+        return;
+      }
       const confirmed = Object.entries(pending).every(([name, on]) => {
         const actual = node.readMarkers ? node.readMarkers[name] : void 0;
-        return actual === on || on !== true && actual !== true;
+        return actual === on;
       });
       if (confirmed) {
         this.markerPending.delete(id);
+        this.markerPendingAt.delete(id);
       }
     });
   }

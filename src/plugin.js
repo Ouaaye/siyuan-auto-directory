@@ -65,6 +65,7 @@ export class AutoDirectoryPlugin extends Plugin {
         // 刚写入还未被 SQL 索引确认的标记状态（nodeId -> Map<name, bool>）。
         // 思源 SQL 的 ial 有写入延迟，刷新重建树时用这份缓存兜底，避免胶囊丢失。
         this.markerPending = new Map();
+        this.markerPendingAt = new Map();
         this.onProtyleEvent = this.onProtyleEvent.bind(this);
         this.onWsMain = this.onWsMain.bind(this);
         this.onGlobalKeydown = this.onGlobalKeydown.bind(this);
@@ -503,24 +504,37 @@ export class AutoDirectoryPlugin extends Plugin {
         const current = this.markerPending.get(nodeId) || {};
         current[name] = state;
         this.markerPending.set(nodeId, current);
+        if (!this.markerPendingAt.has(nodeId)) {
+            this.markerPendingAt.set(nodeId, Date.now());
+        }
     }
 
     confirmMarkerPending(tree) {
         if (!this.markerPending.size || !tree || !tree.index) {
             return;
         }
+        // 写入后至少等这么久才允许确认：SQL ial 索引更新有延迟，
+        // 提前确认会让"未读(false)"被旧数据（缺失）覆盖，胶囊闪没。
+        const MIN_PENDING_MS = 2000;
+        const now = Date.now();
         tree.index.forEach((node, id) => {
             const pending = this.markerPending.get(id);
             if (!pending) {
                 return;
             }
+            const writtenAt = this.markerPendingAt.get(id) || 0;
+            if (now - writtenAt < MIN_PENDING_MS) {
+                return;
+            }
             const confirmed = Object.entries(pending).every(([name, on]) => {
                 const actual = node.readMarkers ? node.readMarkers[name] : undefined;
-                // 索引追上乐观值（含"已清除"：索引不再含 true）即确认。
-                return actual === on || (on !== true && actual !== true);
+                // 严格相等：false 必须等索引真的出现 "0" 才算确认，
+                // 不能因为"actual 不是 true"就提前放行。
+                return actual === on;
             });
             if (confirmed) {
                 this.markerPending.delete(id);
+                this.markerPendingAt.delete(id);
             }
         });
     }
