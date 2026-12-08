@@ -9,6 +9,7 @@ export function clampInt(value, min, max, fallback) {
 }
 
 // 阅读标记：每项 = 属性名(custom- 前缀) + 未读/已读文案 + 颜色。
+// 已读文案留空 = 单标记模式（只有「打了/没打」两种状态，如「重点」）。
 const MARKER_COLORS = ["blue", "purple", "red", "green", "orange"];
 
 export function normalizeReadMarkers(input) {
@@ -23,12 +24,20 @@ export function normalizeReadMarkers(input) {
         }
         seen.add(name);
         const color = MARKER_COLORS.includes(raw.color) ? raw.color : MARKER_COLORS[markers.length % MARKER_COLORS.length];
-        markers.push({
-            name,
-            unread: String(raw.unread || "未读").slice(0, 12) || "未读",
-            read: String(raw.read || "已读").slice(0, 12) || "已读",
-            color,
-        });
+        const unread = String(raw.unread == null ? "" : raw.unread).trim().slice(0, 12);
+        const read = String(raw.read == null ? "" : raw.read).trim().slice(0, 12);
+        if (unread && read) {
+            // 双状态：两个文案都填了（如 未读/已读）。
+            markers.push({name, unread, read, color});
+        } else {
+            // 单标记：只显示是否已标记，标签取已读文案（缺省用未读文案，再缺省「已标记」）。
+            markers.push({
+                name,
+                unread: "",
+                read: read || unread || "已标记",
+                color,
+            });
+        }
     });
     return markers.slice(0, 5);
 }

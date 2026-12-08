@@ -125,7 +125,7 @@ Newest version first.
 
 ### 1.4.1
 
-- Added: reading markers. Configure up to five markers in settings (custom attribute name, unread/read labels, and a color); each document row gets a status dot on the left and right-aligned badges that never collide with long titles. Markers are written to document custom attributes (`custom-<name>`), never into content, and sync across devices.
+- Added: reading markers. Configure up to five markers in settings (custom attribute name, unread/read labels, and a color). Fill both labels for a two-state marker (unread/read) or just one for a single tag such as "Important"; each document row gets a status dot on the left and right-aligned badges that never collide with long titles. Markers are written to document custom attributes (`custom-<name>`), never into content, and sync across devices.
 - Added: toolbar filter (All / Unread N / Read N per marker) with live counts, and read rows dim with a strikethrough so unread documents stand out in long lists.
 - Added: sticky directory toolbar - the select-all/title/filter/sort row stays pinned while the list scrolls, so filtering never requires scrolling back to the top.
 - Improved: deleting documents now resolves missing paths in parallel and a force refresh after delete/move/refresh suppresses the duplicate kernel broadcast, halving the wait after an action.

@@ -360,3 +360,20 @@ test("read markers can be absent from config without breaking render", () => {
     assert.doesNotMatch(html, /sad-read-dot/);
     assert.doesNotMatch(html, /sad-read-filter/);
 });
+
+test("single-tag markers only show a badge when marked and one filter tab", () => {
+    const model = tree();
+    model.index.get("a").readMarkers = {important: true};
+    const state = {expanded: new Set(["a"]), selection: new Set(), page: new Map(), readFilter: "all", readMarkers: [
+        {name: "important", unread: "", read: "重点", color: "red"},
+    ]};
+    const config = {maxDepth: 0, defaultExpandedDepth: 4, showChildCount: true, showReferencedDocs: true, readMarkers: state.readMarkers};
+    const html = renderPanelHtml(model, state, config);
+    // a 点亮红色「重点」胶囊；a1 未标记时不渲染任何胶囊
+    assert.match(html, /sad-read-badge is-red is-on[^>]*>重点</);
+    assert.match(html, /data-sad-read-id="a1"/); // 状态点仍在
+    assert.doesNotMatch(html, /data-sad-read-id="a1"[^>]*>重点</);
+    // 工具栏只有 全部 + 重点 两档，没有「未重点」
+    assert.match(html, /data-sad-read-filter="read:important"/);
+    assert.doesNotMatch(html, /data-sad-read-filter="unread:important"/);
+});

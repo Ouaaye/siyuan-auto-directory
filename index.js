@@ -77,12 +77,18 @@ function normalizeReadMarkers(input) {
     }
     seen.add(name);
     const color = MARKER_COLORS.includes(raw.color) ? raw.color : MARKER_COLORS[markers.length % MARKER_COLORS.length];
-    markers.push({
-      name,
-      unread: String(raw.unread || "\u672A\u8BFB").slice(0, 12) || "\u672A\u8BFB",
-      read: String(raw.read || "\u5DF2\u8BFB").slice(0, 12) || "\u5DF2\u8BFB",
-      color
-    });
+    const unread = String(raw.unread == null ? "" : raw.unread).trim().slice(0, 12);
+    const read = String(raw.read == null ? "" : raw.read).trim().slice(0, 12);
+    if (unread && read) {
+      markers.push({ name, unread, read, color });
+    } else {
+      markers.push({
+        name,
+        unread: "",
+        read: read || unread || "\u5DF2\u6807\u8BB0",
+        color
+      });
+    }
   });
   return markers.slice(0, 5);
 }
@@ -138,7 +144,7 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
   <div class="sad-settings__divider"></div>
   <div class="sad-settings__field">
     <span class="sad-settings__label">\u9605\u8BFB\u6807\u8BB0</span>
-    <span class="sad-settings__hint">\u5728\u76EE\u5F55\u884C\u663E\u793A\u5DF2\u8BFB/\u672A\u8BFB\u72B6\u6001\u5E76\u53EF\u4E00\u952E\u5207\u6362\u3002\u5199\u5165\u6587\u6863\u7684\u81EA\u5B9A\u4E49\u5C5E\u6027\uFF08custom-\u5C5E\u6027\u540D\uFF09\uFF0C\u4E0D\u6539\u6B63\u6587\uFF0C\u591A\u8BBE\u5907\u540C\u6B65\u4E0D\u4E22\u5931\u3002\u6700\u591A 5 \u4E2A\uFF0C\u5404\u6807\u8BB0\u72EC\u7ACB\u3002</span>
+    <span class="sad-settings__hint">\u5728\u76EE\u5F55\u884C\u663E\u793A\u6807\u8BB0\u72B6\u6001\u5E76\u53EF\u4E00\u952E\u5207\u6362\u3002\u5199\u5165\u6587\u6863\u7684\u81EA\u5B9A\u4E49\u5C5E\u6027\uFF08custom-\u5C5E\u6027\u540D\uFF09\uFF0C\u4E0D\u6539\u6B63\u6587\uFF0C\u591A\u8BBE\u5907\u540C\u6B65\u4E0D\u4E22\u5931\u3002\u6700\u591A 5 \u4E2A\uFF0C\u5404\u6807\u8BB0\u72EC\u7ACB\u3002<br>\u586B\u300C\u672A\u8BFB + \u5DF2\u8BFB\u300D\u4E24\u4E2A\u6587\u6848 = \u53CC\u72B6\u6001\uFF08\u5982 \u672A\u8BFB/\u5DF2\u8BFB\uFF09\uFF1B\u300C\u5DF2\u8BFB\u300D\u7559\u7A7A = \u5355\u6807\u8BB0\uFF08\u5982 \u91CD\u70B9\uFF0C\u53EA\u663E\u793A\u662F\u5426\u5DF2\u6807\u8BB0\uFF09\u3002</span>
   </div>
   <div class="sad-settings__group" data-sad-markers-group>
     <div data-sad-marker-rows></div>
@@ -289,8 +295,8 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
   let markers = Array.isArray(config.readMarkers) ? config.readMarkers.map((marker) => ({ ...marker })) : [];
   const markerRowHtml = (marker) => `<div class="sad-settings__marker-row" data-sad-marker-row>
     <input class="b3-text-field" data-sad-marker-name placeholder="\u5C5E\u6027\u540D\u5982 read" value="${marker.name || ""}" spellcheck="false" style="width:110px">
-    <input class="b3-text-field" data-sad-marker-unread placeholder="\u672A\u8BFB" value="${marker.unread || "\u672A\u8BFB"}" style="width:70px">
-    <input class="b3-text-field" data-sad-marker-read placeholder="\u5DF2\u8BFB" value="${marker.read || "\u5DF2\u8BFB"}" style="width:70px">
+    <input class="b3-text-field" data-sad-marker-unread placeholder="\u672A\u8BFB(\u53EF\u7A7A)" value="${marker.unread || ""}" style="width:70px">
+    <input class="b3-text-field" data-sad-marker-read placeholder="\u5DF2\u8BFB" value="${marker.read || ""}" style="width:70px">
     <span class="sad-settings__marker-color" data-sad-marker-color style="width:12px;height:12px;border-radius:50%;display:inline-block;flex:0 0 auto"></span>
     <button type="button" class="b3-button b3-button--cancel" data-sad-marker-remove title="\u5220\u9664\u6B64\u6807\u8BB0" style="height:24px;padding:0 8px">\u2715</button>
   </div>`;
@@ -322,8 +328,8 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
     const rows = Array.from(markerRows.querySelectorAll("[data-sad-marker-row]"));
     return rows.map((row, index) => ({
       name: sanitizeMarkerName(row.querySelector("[data-sad-marker-name]") && row.querySelector("[data-sad-marker-name]").value),
-      unread: String((row.querySelector("[data-sad-marker-unread]") || {}).value || "\u672A\u8BFB").trim().slice(0, 12) || "\u672A\u8BFB",
-      read: String((row.querySelector("[data-sad-marker-read]") || {}).value || "\u5DF2\u8BFB").trim().slice(0, 12) || "\u5DF2\u8BFB",
+      unread: String((row.querySelector("[data-sad-marker-unread]") || {}).value || "").trim().slice(0, 12),
+      read: String((row.querySelector("[data-sad-marker-read]") || {}).value || "").trim().slice(0, 12),
       color: markerColors[index % markerColors.length]
     }));
   };
@@ -349,7 +355,7 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
           return;
         }
         markers = collectMarkers();
-        markers.push({ name: "", unread: "\u672A\u8BFB", read: "\u5DF2\u8BFB" });
+        markers.push({ name: "", unread: "", read: "" });
         renderMarkerRows();
       });
     }
@@ -1558,10 +1564,11 @@ function renderReadDot(node, markers) {
   if (!markers.length) {
     return "";
   }
-  const active = markers.filter((marker) => node.readMarkers && node.readMarkers[marker.name]);
   const first = markers[0];
-  const on = active.length > 0;
-  return `<button class="sad-read-dot${on ? " is-done" : ""}" type="button" data-sad-read="${escapeHtml(first.name)}" data-sad-read-id="${escapeHtml(node.id)}" aria-pressed="${on}" title="${on ? "\u53D6\u6D88\u6807\u8BB0" : `\u6807\u8BB0\u4E3A${first.read}`}" aria-label="${on ? "\u53D6\u6D88\u6807\u8BB0" : `\u6807\u8BB0\u4E3A${first.read}`}\uFF1A${escapeHtml(node.title)}">${CHECK_ICON}</button>`;
+  const on = Boolean(node.readMarkers && node.readMarkers[first.name]);
+  const labelOn = first.read;
+  const labelOff = first.unread ? `\u6807\u8BB0\u4E3A${first.unread}` : `\u6807\u8BB0\u4E3A\u300C${first.read}\u300D`;
+  return `<button class="sad-read-dot${on ? " is-done" : ""}" type="button" data-sad-read="${escapeHtml(first.name)}" data-sad-read-id="${escapeHtml(node.id)}" aria-pressed="${on}" title="${on ? `\u53D6\u6D88\u300C${labelOn}\u300D` : labelOff}" aria-label="${on ? `\u53D6\u6D88\u300C${labelOn}\u300D` : labelOff}\uFF1A${escapeHtml(node.title)}">${CHECK_ICON}</button>`;
 }
 function renderReadBadges(node, markers) {
   if (!markers.length) {
@@ -1569,6 +1576,9 @@ function renderReadBadges(node, markers) {
   }
   return markers.map((marker) => {
     const on = node.readMarkers && node.readMarkers[marker.name];
+    if (!marker.unread) {
+      return on ? `<button class="sad-read-badge is-${escapeHtml(marker.color)} is-on" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="read" aria-pressed="true" title="\u53D6\u6D88\u300C${marker.read}\u300D" aria-label="${marker.read}\uFF1A${escapeHtml(node.title)}">${escapeHtml(marker.read)}</button>` : "";
+    }
     return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${on ? "read" : "unread"}" aria-pressed="${on}" title="${on ? `\u53D6\u6D88\u300C${marker.read}\u300D` : `\u6807\u8BB0\u4E3A\u300C${marker.unread}\u300D`}" aria-label="${marker.unread}/${marker.read}\uFF1A${escapeHtml(node.title)}">${on ? escapeHtml(marker.read) : escapeHtml(marker.unread)}</button>`;
   }).join("");
 }
@@ -1624,6 +1634,10 @@ function renderReadFilter(tree, state, markers) {
   const options = [button("all", "\u5168\u90E8", 0)];
   markers.forEach((marker) => {
     const item = counts[marker.name];
+    if (!marker.unread) {
+      options.push(button(`read:${marker.name}`, marker.read, item.read, ` is-color-${marker.color}`));
+      return;
+    }
     options.push(button(`unread:${marker.name}`, marker.unread, item.unread, ` is-color-${marker.color}`));
     options.push(button(`read:${marker.name}`, marker.read, item.read));
   });

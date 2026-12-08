@@ -74,11 +74,25 @@ test("normalizeReadMarkers sanitizes names, dedupes, and caps at five", () => {
     assert.deepEqual(config.readMarkers, [
         {name: "read", unread: "未读", read: "已读", color: "blue"},
         {name: "review", unread: "要复习", read: "已复习", color: "purple"},
-        {name: "a", unread: "未读", read: "已读", color: "red"},
-        {name: "b", unread: "未读", read: "已读", color: "green"},
-        {name: "c", unread: "未读", read: "已读", color: "orange"},
+        {name: "a", unread: "", read: "已标记", color: "red"},
+        {name: "b", unread: "", read: "已标记", color: "green"},
+        {name: "c", unread: "", read: "已标记", color: "orange"},
     ]);
     assert.deepEqual(normalizeConfig({readMarkers: "not-array"}).readMarkers, []);
+});
+
+test("normalizeReadMarkers supports single-tag markers via empty read label", () => {
+    const config = normalizeConfig({
+        readMarkers: [
+            {name: "important", unread: "重点", read: ""},
+            {name: "star", read: "starred"},
+        ],
+    });
+    // 两个文案只填一个 = 单标记：显示是否已标记，标签取已填的那个（都空则「已标记」）
+    assert.deepEqual(config.readMarkers, [
+        {name: "important", unread: "", read: "重点", color: "blue"},
+        {name: "star", unread: "", read: "starred", color: "purple"},
+    ]);
 });
 
 test("normalizeConfig enables move confirmation when the value is missing", () => {

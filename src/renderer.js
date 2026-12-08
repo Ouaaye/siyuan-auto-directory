@@ -86,11 +86,12 @@ function renderReadDot(node, markers) {
     if (!markers.length) {
         return "";
     }
-    const active = markers.filter((marker) => node.readMarkers && node.readMarkers[marker.name]);
     // 行首状态点只反映第一个标记的开关状态（多标记时胶囊承担区分职责）。
     const first = markers[0];
-    const on = active.length > 0;
-    return `<button class="sad-read-dot${on ? " is-done" : ""}" type="button" data-sad-read="${escapeHtml(first.name)}" data-sad-read-id="${escapeHtml(node.id)}" aria-pressed="${on}" title="${on ? "取消标记" : `标记为${first.read}`}" aria-label="${on ? "取消标记" : `标记为${first.read}`}：${escapeHtml(node.title)}">${CHECK_ICON}</button>`;
+    const on = Boolean(node.readMarkers && node.readMarkers[first.name]);
+    const labelOn = first.read;
+    const labelOff = first.unread ? `标记为${first.unread}` : `标记为「${first.read}」`;
+    return `<button class="sad-read-dot${on ? " is-done" : ""}" type="button" data-sad-read="${escapeHtml(first.name)}" data-sad-read-id="${escapeHtml(node.id)}" aria-pressed="${on}" title="${on ? `取消「${labelOn}」` : labelOff}" aria-label="${on ? `取消「${labelOn}」` : labelOff}：${escapeHtml(node.title)}">${CHECK_ICON}</button>`;
 }
 
 function renderReadBadges(node, markers) {
@@ -99,6 +100,10 @@ function renderReadBadges(node, markers) {
     }
     return markers.map((marker) => {
         const on = node.readMarkers && node.readMarkers[marker.name];
+        if (!marker.unread) {
+            // 单标记模式：只渲染点亮时的胶囊，未标记不占位。
+            return on ? `<button class="sad-read-badge is-${escapeHtml(marker.color)} is-on" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="read" aria-pressed="true" title="取消「${marker.read}」" aria-label="${marker.read}：${escapeHtml(node.title)}">${escapeHtml(marker.read)}</button>` : "";
+        }
         return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${on ? "read" : "unread"}" aria-pressed="${on}" title="${on ? `取消「${marker.read}」` : `标记为「${marker.unread}」`}" aria-label="${marker.unread}/${marker.read}：${escapeHtml(node.title)}">${on ? escapeHtml(marker.read) : escapeHtml(marker.unread)}</button>`;
     }).join("");
 }
@@ -161,6 +166,11 @@ function renderReadFilter(tree, state, markers) {
     const options = [button("all", "全部", 0)];
     markers.forEach((marker) => {
         const item = counts[marker.name];
+        if (!marker.unread) {
+            // 单标记：只有「已标记 N」一档，没有反向筛选。
+            options.push(button(`read:${marker.name}`, marker.read, item.read, ` is-color-${marker.color}`));
+            return;
+        }
         options.push(button(`unread:${marker.name}`, marker.unread, item.unread, ` is-color-${marker.color}`));
         options.push(button(`read:${marker.name}`, marker.read, item.read));
     });
