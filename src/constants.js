@@ -12,6 +12,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     showOutlineText: true,
     outlineFollow: true,
     outlineWidth: 240,
+    readMarkers: [],
 });
 
 export const PAGE_SIZE = 120;

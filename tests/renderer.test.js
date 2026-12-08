@@ -302,3 +302,61 @@ test("inline references to subdocuments are hidden while other references stay",
     assert.doesNotMatch(html, /\/Root\/A\/A1/);
     assert.doesNotMatch(html, /data-sad-open="a1"/);
 });
+
+test("read markers render dots, badges, and toolbar filter", () => {
+    const model = tree();
+    model.index.get("a").readMarkers = {read: true};
+    model.index.get("a1").readMarkers = {};
+    const state = {expanded: new Set(["a"]), selection: new Set(), page: new Map(), readFilter: "all", readMarkers: [
+        {name: "read", unread: "未读", read: "已读", color: "blue"},
+    ]};
+    const config = {maxDepth: 0, defaultExpandedDepth: 4, showChildCount: true, showReferencedDocs: true, readMarkers: state.readMarkers};
+    const html = renderPanelHtml(model, state, config);
+    // 行首状态点：已读的 a 有 is-done
+    assert.match(html, /sad-read-dot is-done[^>]*data-sad-read="read" data-sad-read-id="a"/);
+    assert.match(html, /sad-read-dot(?! is-done)[^>]*data-sad-read-id="a1"/);
+    // 右侧胶囊：a 显示已读，a1 显示未读
+    assert.match(html, /sad-read-badge is-blue is-on[^>]*>已读</);
+    assert.match(html, /sad-read-badge is-blue(?! is-on)[^>]*>未读</);
+    // 工具栏筛选
+    assert.match(html, /data-sad-read-filter="all"/);
+    assert.match(html, /data-sad-read-filter="unread:read"/);
+    assert.match(html, /data-sad-read-filter="read:read"/);
+});
+
+test("read filter hides rows that do not match", () => {
+    const model = tree();
+    model.index.get("a").readMarkers = {read: true};
+    const state = {expanded: new Set(["a"]), selection: new Set(), page: new Map(), readFilter: "unread:read", readMarkers: [
+        {name: "read", unread: "未读", read: "已读", color: "blue"},
+    ]};
+    const config = {maxDepth: 0, defaultExpandedDepth: 4, showChildCount: true, showReferencedDocs: true, readMarkers: state.readMarkers};
+    // unread 筛选：a 已读但子树里的 a1 未读，父级保留以保证层级完整
+    const html = renderPanelHtml(model, state, config);
+    assert.match(html, /data-sad-node="a1"/);
+    assert.match(html, /data-sad-node="a"/);
+    const readState = {...state, readFilter: "read:read"};
+    const readHtml = renderPanelHtml(model, readState, config);
+    assert.match(readHtml, /data-sad-node="a"/);
+    assert.doesNotMatch(readHtml, /data-sad-node="a1"/); // a1 未读且无子级，在已读筛选下隐藏
+
+    // 纯列表：父级不匹配且无匹配子级时整枝隐藏
+    const flat = buildTree([
+        {id: "root", hpath: "/Root", content: "Root"},
+        {id: "x", hpath: "/Root/X", content: "X"},
+        {id: "y", hpath: "/Root/Y", content: "Y"},
+    ], "root", "/Root");
+    flat.index.get("x").readMarkers = {read: true};
+    const flatState = {...state, readFilter: "read:read"};
+    const flatHtml = renderPanelHtml(flat, flatState, config);
+    assert.match(flatHtml, /data-sad-node="x"/);
+    assert.doesNotMatch(flatHtml, /data-sad-node="y"/);
+});
+
+test("read markers can be absent from config without breaking render", () => {
+    const model = tree();
+    const state = {expanded: new Set(), selection: new Set(), page: new Map()};
+    const html = renderPanelHtml(model, state, {maxDepth: 0, defaultExpandedDepth: 4, showChildCount: true, showReferencedDocs: true});
+    assert.doesNotMatch(html, /sad-read-dot/);
+    assert.doesNotMatch(html, /sad-read-filter/);
+});

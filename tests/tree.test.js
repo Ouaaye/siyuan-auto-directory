@@ -6,6 +6,7 @@ import {
     applyDocumentTags,
     applyIncomingReferences,
     applyPinnedNodes,
+    applyReadMarkers,
     applySortMode,
     applyTreeOrder,
     buildTree,
@@ -16,6 +17,7 @@ import {
     isNodeUnder,
     markReferenced,
     parseDocumentTags,
+    parseReadMarkers,
     signature,
 } from "../src/tree.js";
 
@@ -230,4 +232,25 @@ test("temporary sorting is recursive across levels", () => {
     ], "root", "/Root");
     applySortMode(tree, "title", "asc");
     assert.deepEqual(tree.children[0].children.map((node) => node.id), ["a2", "a1"]);
+});
+
+test("parseReadMarkers extracts custom- attributes from ial", () => {
+    assert.deepEqual(parseReadMarkers('{"custom-read":"1","custom-review":""}', ["read", "review"]), {read: true});
+    assert.deepEqual(parseReadMarkers({"custom-read": "1", "custom-review": "1"}, ["read", "review"]), {read: true, review: true});
+    assert.deepEqual(parseReadMarkers("", ["read"]), {});
+    assert.deepEqual(parseReadMarkers("not json", ["read"]), {});
+    assert.deepEqual(parseReadMarkers(null, ["read"]), {});
+});
+
+test("applyReadMarkers fills node.readMarkers", () => {
+    const model = buildTree([
+        {id: "root", hpath: "/Root", content: "Root"},
+        {id: "a", hpath: "/Root/A", content: "A"},
+    ], "root", "/Root");
+    applyReadMarkers(model, [
+        {id: "a", ial: '{"custom-read":"1"}'},
+        {id: "root", ial: "{}"},
+    ], ["read"]);
+    assert.deepEqual(model.index.get("a").readMarkers, {read: true});
+    assert.deepEqual(model.index.get("root").readMarkers, {});
 });

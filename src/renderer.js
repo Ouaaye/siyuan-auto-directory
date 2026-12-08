@@ -79,6 +79,94 @@ function renderTags(tags, config, variant = "inline") {
 
 const PIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
 
+const CHECK_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5l2.4 2.4 4.6-5.8"/></svg>';
+
+// 阅读标记：readMarkers 形如 {read: true}；markers 是配置里的标记定义列表。
+function renderReadDot(node, markers) {
+    if (!markers.length) {
+        return "";
+    }
+    const active = markers.filter((marker) => node.readMarkers && node.readMarkers[marker.name]);
+    // 行首状态点只反映第一个标记的开关状态（多标记时胶囊承担区分职责）。
+    const first = markers[0];
+    const on = active.length > 0;
+    return `<button class="sad-read-dot${on ? " is-done" : ""}" type="button" data-sad-read="${escapeHtml(first.name)}" data-sad-read-id="${escapeHtml(node.id)}" aria-pressed="${on}" title="${on ? "取消标记" : `标记为${first.read}`}" aria-label="${on ? "取消标记" : `标记为${first.read}`}：${escapeHtml(node.title)}">${CHECK_ICON}</button>`;
+}
+
+function renderReadBadges(node, markers) {
+    if (!markers.length) {
+        return "";
+    }
+    return markers.map((marker) => {
+        const on = node.readMarkers && node.readMarkers[marker.name];
+        return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${on ? "read" : "unread"}" aria-pressed="${on}" title="${on ? `取消「${marker.read}」` : `标记为「${marker.unread}」`}" aria-label="${marker.unread}/${marker.read}：${escapeHtml(node.title)}">${on ? escapeHtml(marker.read) : escapeHtml(marker.unread)}</button>`;
+    }).join("");
+}
+
+function markerCounts(tree, markers) {
+    const counts = {};
+    markers.forEach((marker) => {
+        counts[marker.name] = {unread: 0, read: 0};
+    });
+    tree.index.forEach((node) => {
+        markers.forEach((marker) => {
+            const state = node.readMarkers && node.readMarkers[marker.name];
+            if (state) {
+                counts[marker.name].read += 1;
+            } else if (!node.external && node.id !== tree.id) {
+                counts[marker.name].unread += 1;
+            }
+        });
+    });
+    return counts;
+}
+
+// 筛选状态：state.readFilter = "all" | "unread:<name>" | "read:<name>"
+export function nodeMatchesReadFilter(node, filter) {
+    if (!filter || filter === "all") {
+        return true;
+    }
+    const separator = filter.indexOf(":");
+    if (separator < 0) {
+        return true;
+    }
+    const kind = filter.slice(0, separator);
+    const name = filter.slice(separator + 1);
+    const on = Boolean(node.readMarkers && node.readMarkers[name]);
+    return kind === "read" ? on : !on;
+}
+
+// 目录是树：父文档自身不匹配时，只要子树里有匹配项就保留父级（收起时能看到路径）。
+function subtreeMatches(node, filter) {
+    if (nodeMatchesReadFilter(node, filter)) {
+        return true;
+    }
+    return (node.children || []).some((child) => subtreeMatches(child, filter));
+}
+
+function filterNodes(nodes, filter) {
+    if (!filter || filter === "all") {
+        return nodes;
+    }
+    return nodes.filter((node) => subtreeMatches(node, filter));
+}
+
+function renderReadFilter(tree, state, markers) {
+    if (!markers.length) {
+        return "";
+    }
+    const counts = markerCounts(tree, markers);
+    const current = state.readFilter || "all";
+    const button = (value, label, count, extraClass = "") => `<button class="sad-read-filter__option${current === value ? " is-active" : ""}${extraClass}" type="button" data-sad-read-filter="${escapeHtml(value)}">${escapeHtml(label)}${count > 0 ? ` <span class="sad-read-filter__count">${count}</span>` : ""}</button>`;
+    const options = [button("all", "全部", 0)];
+    markers.forEach((marker) => {
+        const item = counts[marker.name];
+        options.push(button(`unread:${marker.name}`, marker.unread, item.unread, ` is-color-${marker.color}`));
+        options.push(button(`read:${marker.name}`, marker.read, item.read));
+    });
+    return `<span class="sad-read-filter" role="group" aria-label="阅读标记筛选">${options.join("")}</span>`;
+}
+
 function renderReferenceLine(state, key, label, references) {
     if (!references.length) {
         return "";
@@ -134,13 +222,17 @@ function renderRows(nodes, depth, state, config, parentId) {
     if (!nodes.length) {
         return "";
     }
+    const filtered = filterNodes(nodes, state.readFilter);
+    if (!filtered.length) {
+        return depth === 0 ? `<div class="siyuan-auto-directory__empty-filter">当前筛选下没有文档</div>` : "";
+    }
     const pageSize = state.page.get(parentId) || PAGE_SIZE;
-    const visible = nodes.slice(0, pageSize);
+    const visible = filtered.slice(0, pageSize);
     const html = visible.map((node) => renderNode(node, depth, state, config)).join("");
-    if (nodes.length <= pageSize) {
+    if (filtered.length <= pageSize) {
         return html;
     }
-    return html + renderMore(parentId, nodes.length - pageSize);
+    return html + renderMore(parentId, filtered.length - pageSize);
 }
 
 function renderNode(node, depth, state, config) {
@@ -189,13 +281,18 @@ function renderNode(node, depth, state, config) {
       <svg aria-hidden="true"><use xlink:href="#iconRight"></use></svg>
     </button>`
         : `<span class="siyuan-auto-directory__toggle" aria-hidden="true"></span>`;
+    const markers = Array.isArray(state.readMarkers) ? state.readMarkers : [];
+    const readDot = markers.length && !node.external ? renderReadDot(node, markers) : "";
+    const readBadges = markers.length ? renderReadBadges(node, markers) : "";
+    const anyRead = markers.length && markers.some((marker) => node.readMarkers && node.readMarkers[marker.name]);
 
     return `<div class="siyuan-auto-directory__node" data-sad-node="${escapeHtml(node.id)}" data-sad-depth="${depth}">
-  <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
+  <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}${anyRead ? " is-read" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
     <label class="siyuan-auto-directory__check" title="选择：${escapeHtml(node.title)}">
       <input type="checkbox" data-sad-select="${escapeHtml(node.id)}" ${selected ? "checked" : ""} aria-label="选择：${escapeHtml(node.title)}">
     </label>
     ${toggle}
+    ${readDot}
     <div class="siyuan-auto-directory__row-main">
       <div class="siyuan-auto-directory__row-main-title">
         <button class="siyuan-auto-directory__name" type="button" data-sad-open="${escapeHtml(node.id)}" title="${escapeHtml(openTitle)}">${escapeHtml(node.title)}</button>
@@ -207,6 +304,7 @@ function renderNode(node, depth, state, config) {
       ${incomingReferences}
     </div>
     ${inlineTags}
+    <span class="siyuan-auto-directory__markers">${readBadges}</span>
     ${showUpdatedTime ? `<span class="siyuan-auto-directory__time" title="最后修改时间：${escapeHtml(updatedTime)}">${escapeHtml(updatedText)}</span>` : ""}
     ${count}
     <button class="siyuan-auto-directory__delete" type="button" data-sad-delete="${escapeHtml(node.id)}" title="删除：${escapeHtml(node.title)}">删除</button>
@@ -227,6 +325,8 @@ export function renderPanelHtml(tree, state, config, legacyIds = []) {
     const refText = refs ? ` · 引用 ${refs} 篇` : "";
     const sourceText = showRefs ? "真实子文档层级 + 逐篇引用" : "真实子文档层级";
     const childNodes = tree.children.filter((node) => !node.external);
+    const readMarkers = Array.isArray(config.readMarkers) ? config.readMarkers : [];
+    const readFilter = renderReadFilter(tree, state, readMarkers);
     const legacy = legacyIds.length
         ? `<div class="siyuan-auto-directory__legacy">
   <span>检测到旧版目录块 ${legacyIds.length} 个。当前树已按真实文档重新合并，旧块可清理以避免重复。</span>
@@ -247,6 +347,7 @@ export function renderPanelHtml(tree, state, config, legacyIds = []) {
     目录
   </span>
   <span class="siyuan-auto-directory__status">共 ${total} 篇${refText}${scope}</span>
+  ${readFilter}
   ${renderSortSelect(state)}
   <span class="siyuan-auto-directory__actions">
     <button class="siyuan-auto-directory__delete-selected" type="button" data-sad-action="delete-selected" ${selected ? "" : "disabled"}>${deleteLabel}</button>

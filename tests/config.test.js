@@ -28,6 +28,7 @@ test("normalizeConfig keeps supported settings", () => {
         showOutlineText: true,
         outlineFollow: true,
         outlineWidth: 240,
+        readMarkers: [],
     });
 });
 
@@ -56,7 +57,28 @@ test("normalizeConfig clamps bad values", () => {
         showOutlineText: true,
         outlineFollow: true,
         outlineWidth: 240,
+        readMarkers: [],
     });
+});
+
+test("normalizeReadMarkers sanitizes names, dedupes, and caps at five", () => {
+    const config = normalizeConfig({
+        readMarkers: [
+            {name: "read", unread: "未读", read: "已读"},
+            {name: "read", unread: "重复", read: "重复"},
+            {name: "", unread: "空"},
+            {name: "review", unread: "要复习", read: "已复习", color: "purple"},
+            {name: "a"}, {name: "b"}, {name: "c"},
+        ],
+    });
+    assert.deepEqual(config.readMarkers, [
+        {name: "read", unread: "未读", read: "已读", color: "blue"},
+        {name: "review", unread: "要复习", read: "已复习", color: "purple"},
+        {name: "a", unread: "未读", read: "已读", color: "red"},
+        {name: "b", unread: "未读", read: "已读", color: "green"},
+        {name: "c", unread: "未读", read: "已读", color: "orange"},
+    ]);
+    assert.deepEqual(normalizeConfig({readMarkers: "not-array"}).readMarkers, []);
 });
 
 test("normalizeConfig enables move confirmation when the value is missing", () => {

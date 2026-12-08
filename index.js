@@ -36,7 +36,8 @@ var init_constants = __esm({
       showOutlinePanel: false,
       showOutlineText: true,
       outlineFollow: true,
-      outlineWidth: 240
+      outlineWidth: 240,
+      readMarkers: []
     });
     PAGE_SIZE = 120;
     AUTO_EXPAND_LIMIT = 48;
@@ -64,6 +65,27 @@ function clampInt(value, min, max, fallback) {
   }
   return Math.max(min, Math.min(max, Math.round(number)));
 }
+function normalizeReadMarkers(input) {
+  const list = Array.isArray(input) ? input : [];
+  const seen = /* @__PURE__ */ new Set();
+  const markers = [];
+  list.forEach((item) => {
+    const raw = item && typeof item === "object" ? item : {};
+    const name = String(raw.name || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
+    if (!name || seen.has(name)) {
+      return;
+    }
+    seen.add(name);
+    const color = MARKER_COLORS.includes(raw.color) ? raw.color : MARKER_COLORS[markers.length % MARKER_COLORS.length];
+    markers.push({
+      name,
+      unread: String(raw.unread || "\u672A\u8BFB").slice(0, 12) || "\u672A\u8BFB",
+      read: String(raw.read || "\u5DF2\u8BFB").slice(0, 12) || "\u5DF2\u8BFB",
+      color
+    });
+  });
+  return markers.slice(0, 5);
+}
 function normalizeConfig(input) {
   const source = input && typeof input === "object" ? input : {};
   return {
@@ -79,12 +101,15 @@ function normalizeConfig(input) {
     showOutlinePanel: source.showOutlinePanel === true,
     showOutlineText: source.showOutlineText !== false,
     outlineFollow: source.outlineFollow !== false,
-    outlineWidth: clampInt(source.outlineWidth, 200, 340, DEFAULT_CONFIG.outlineWidth)
+    outlineWidth: clampInt(source.outlineWidth, 200, 340, DEFAULT_CONFIG.outlineWidth),
+    readMarkers: normalizeReadMarkers(source.readMarkers)
   };
 }
+var MARKER_COLORS;
 var init_config = __esm({
   "src/config.js"() {
     init_constants();
+    MARKER_COLORS = ["blue", "purple", "red", "green", "orange"];
   }
 });
 
@@ -109,6 +134,15 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
   <div class="sad-settings__field">
     <span class="sad-settings__label">\u5FEB\u901F\u76EE\u5F55\u5FEB\u6377\u952E</span>
     <span class="sad-settings__hint">\u9ED8\u8BA4 Ctrl+Alt+D\u3002\u53EF\u5728\u300C\u601D\u6E90\u8BBE\u7F6E \u2192 \u5FEB\u6377\u952E\u300D\u641C\u7D22\u201C\u5FEB\u901F\u76EE\u5F55\u201D\u81EA\u5B9A\u4E49\uFF1B\u5FEB\u6377\u952E\u7531\u601D\u6E90\u7EDF\u4E00\u7BA1\u7406\uFF0C\u907F\u514D\u4E0E\u5176\u5B83\u547D\u4EE4\u51B2\u7A81\u3002</span>
+  </div>
+  <div class="sad-settings__divider"></div>
+  <div class="sad-settings__field">
+    <span class="sad-settings__label">\u9605\u8BFB\u6807\u8BB0</span>
+    <span class="sad-settings__hint">\u5728\u76EE\u5F55\u884C\u663E\u793A\u5DF2\u8BFB/\u672A\u8BFB\u72B6\u6001\u5E76\u53EF\u4E00\u952E\u5207\u6362\u3002\u5199\u5165\u6587\u6863\u7684\u81EA\u5B9A\u4E49\u5C5E\u6027\uFF08custom-\u5C5E\u6027\u540D\uFF09\uFF0C\u4E0D\u6539\u6B63\u6587\uFF0C\u591A\u8BBE\u5907\u540C\u6B65\u4E0D\u4E22\u5931\u3002\u6700\u591A 5 \u4E2A\uFF0C\u5404\u6807\u8BB0\u72EC\u7ACB\u3002</span>
+  </div>
+  <div class="sad-settings__group" data-sad-markers-group>
+    <div data-sad-marker-rows></div>
+    <button type="button" class="b3-button b3-button--outline sad-settings__marker-add" data-sad-marker-add>+ \u6DFB\u52A0\u6807\u8BB0</button>
   </div>
   <div class="sad-settings__divider"></div>
   <label class="sad-settings__toggle">
@@ -249,6 +283,77 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
   const outlineFollow = dialog.element.querySelector("#sad-outline-follow");
   const outlineWidth = dialog.element.querySelector("#sad-outline-width");
   const outlineGroup = dialog.element.querySelector("[data-sad-outline-group]");
+  const markerRows = dialog.element.querySelector("[data-sad-marker-rows]");
+  const markerColors = ["blue", "purple", "red", "green", "orange"];
+  const sanitizeMarkerName = (value) => String(value || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
+  let markers = Array.isArray(config.readMarkers) ? config.readMarkers.map((marker) => ({ ...marker })) : [];
+  const markerRowHtml = (marker) => `<div class="sad-settings__marker-row" data-sad-marker-row>
+    <input class="b3-text-field" data-sad-marker-name placeholder="\u5C5E\u6027\u540D\u5982 read" value="${marker.name || ""}" spellcheck="false" style="width:110px">
+    <input class="b3-text-field" data-sad-marker-unread placeholder="\u672A\u8BFB" value="${marker.unread || "\u672A\u8BFB"}" style="width:70px">
+    <input class="b3-text-field" data-sad-marker-read placeholder="\u5DF2\u8BFB" value="${marker.read || "\u5DF2\u8BFB"}" style="width:70px">
+    <span class="sad-settings__marker-color" data-sad-marker-color style="width:12px;height:12px;border-radius:50%;display:inline-block;flex:0 0 auto"></span>
+    <button type="button" class="b3-button b3-button--cancel" data-sad-marker-remove title="\u5220\u9664\u6B64\u6807\u8BB0" style="height:24px;padding:0 8px">\u2715</button>
+  </div>`;
+  const syncMarkerColors = () => {
+    if (!markerRows) {
+      return;
+    }
+    Array.from(markerRows.querySelectorAll("[data-sad-marker-row]")).forEach((row, index) => {
+      const color = markerColors[index % markerColors.length];
+      row.setAttribute("data-color", color);
+      const dot = row.querySelector("[data-sad-marker-color]");
+      if (dot) {
+        const palette = { blue: "var(--b3-theme-primary, #5b9cf6)", purple: "#b07de8", red: "#e8635a", green: "#4caf7d", orange: "#e8a13c" };
+        dot.style.background = palette[color] || color;
+      }
+    });
+  };
+  const renderMarkerRows = () => {
+    if (!markerRows) {
+      return;
+    }
+    markerRows.innerHTML = markers.map(markerRowHtml).join("");
+    syncMarkerColors();
+  };
+  const collectMarkers = () => {
+    if (!markerRows) {
+      return markers;
+    }
+    const rows = Array.from(markerRows.querySelectorAll("[data-sad-marker-row]"));
+    return rows.map((row, index) => ({
+      name: sanitizeMarkerName(row.querySelector("[data-sad-marker-name]") && row.querySelector("[data-sad-marker-name]").value),
+      unread: String((row.querySelector("[data-sad-marker-unread]") || {}).value || "\u672A\u8BFB").trim().slice(0, 12) || "\u672A\u8BFB",
+      read: String((row.querySelector("[data-sad-marker-read]") || {}).value || "\u5DF2\u8BFB").trim().slice(0, 12) || "\u5DF2\u8BFB",
+      color: markerColors[index % markerColors.length]
+    }));
+  };
+  if (markerRows) {
+    renderMarkerRows();
+    markerRows.addEventListener("input", syncMarkerColors);
+    markerRows.addEventListener("click", (event) => {
+      const remove = event.target && event.target.closest && event.target.closest("[data-sad-marker-remove]");
+      if (!remove) {
+        return;
+      }
+      const row = remove.closest("[data-sad-marker-row]");
+      if (row) {
+        row.remove();
+        syncMarkerColors();
+      }
+    });
+    const addButton = dialog.element.querySelector("[data-sad-marker-add]");
+    if (addButton) {
+      addButton.addEventListener("click", () => {
+        if (markerRows.querySelectorAll("[data-sad-marker-row]").length >= 5) {
+          (0, import_siyuan4.showMessage)("\u6700\u591A 5 \u4E2A\u9605\u8BFB\u6807\u8BB0");
+          return;
+        }
+        markers = collectMarkers();
+        markers.push({ name: "", unread: "\u672A\u8BFB", read: "\u5DF2\u8BFB" });
+        renderMarkerRows();
+      });
+    }
+  }
   const syncOutlineState = () => {
     const enabled = Boolean(outline && outline.checked);
     [outlineText, outlineFollow, outlineWidth].forEach((input) => {
@@ -294,6 +399,7 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
         340,
         config.outlineWidth
       ),
+      readMarkers: collectMarkers(),
       confirmMove: moveConfirm ? moveConfirm.checked : config.confirmMove
     });
     try {
@@ -611,6 +717,31 @@ async function findLegacyBlocks(docId) {
 function removeDocuments(paths) {
   return post("/api/filetree/removeDocs", { paths });
 }
+function setBlockAttrs(id, attrs) {
+  return post("/api/attr/setBlockAttrs", { id, attrs });
+}
+async function queryReadMarkerRows(ids, attrNames) {
+  const unique = Array.from(new Set((ids || []).filter(Boolean)));
+  if (!unique.length || !attrNames.length) {
+    return [];
+  }
+  const rows = [];
+  for (let index = 0; index < unique.length; index += 200) {
+    const chunk = unique.slice(index, index + 200);
+    const quoted = chunk.map((id) => `'${escapeSql2(id)}'`).join(",");
+    try {
+      const result = await readPost("/api/query/sql", {
+        stmt: `SELECT id, ial FROM blocks WHERE id IN (${quoted})`
+      });
+      if (Array.isArray(result)) {
+        rows.push(...result);
+      }
+    } catch (error) {
+      console.warn("[siyuan-auto-directory] \u8BFB\u53D6\u9605\u8BFB\u6807\u8BB0\u5931\u8D25", error);
+    }
+  }
+  return rows;
+}
 function moveDocsByID(fromIDs, toID) {
   return post("/api/filetree/moveDocsByID", { fromIDs, toID });
 }
@@ -925,6 +1056,7 @@ function createNode(row, overrides = {}) {
     external: false,
     pinned: false,
     tags: [],
+    readMarkers: {},
     ...overrides
   };
 }
@@ -1192,6 +1324,47 @@ function parseDocumentTags(value) {
   });
   return tags;
 }
+function parseReadMarkers(ial, names) {
+  let parsed = null;
+  if (ial && typeof ial === "object") {
+    parsed = ial;
+  } else {
+    const raw = text(ial).trim();
+    if (!raw) {
+      return {};
+    }
+    try {
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      return {};
+    }
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return {};
+  }
+  const result = {};
+  (names || []).forEach((name) => {
+    const value = parsed[`custom-${name}`];
+    if (value === "1" || value === 1 || value === true || value === "true") {
+      result[name] = true;
+    }
+  });
+  return result;
+}
+function applyReadMarkers(tree, rows, names) {
+  if (!names.length) {
+    return;
+  }
+  const byId = /* @__PURE__ */ new Map();
+  (rows || []).forEach((row) => {
+    if (row && row.id) {
+      byId.set(row.id, row.ial);
+    }
+  });
+  tree.index.forEach((node, id) => {
+    node.readMarkers = parseReadMarkers(byId.get(id), names);
+  });
+}
 function applyDocumentTags(tree, rows) {
   const tagsById = /* @__PURE__ */ new Map();
   (rows || []).forEach((row) => {
@@ -1279,6 +1452,7 @@ function signature(tree, context, config) {
       node.external ? 1 : 0,
       node.pinned ? 1 : 0,
       (node.tags || []).join("~"),
+      Object.entries(node.readMarkers || {}).filter(([, value]) => value).map(([key]) => key).join("~"),
       (node.referenceSources || []).map((source) => [
         source.id,
         source.title,
@@ -1306,6 +1480,7 @@ function signature(tree, context, config) {
     config.showDocumentTags,
     config.showCreatedTime,
     config.showUpdatedTime,
+    (config.readMarkers || []).map((marker) => [marker.name, marker.unread, marker.read, marker.color].join("~")).join(","),
     parts.join("|")
   ].join("::"));
 }
@@ -1378,6 +1553,82 @@ function renderTags(tags, config, variant = "inline") {
   return `<span class="${classes}" title="\u6807\u7B7E\uFF1A${escapeHtml(title)}">${visible.map((tag) => `<span class="siyuan-auto-directory__tag">#${escapeHtml(tag)}</span>`).join("")}${hidden > 0 ? `<span class="siyuan-auto-directory__tag siyuan-auto-directory__tag--more" title="\u8FD8\u6709 ${hidden} \u4E2A\u6807\u7B7E">+${hidden}</span>` : ""}</span>`;
 }
 var PIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
+var CHECK_ICON = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5l2.4 2.4 4.6-5.8"/></svg>';
+function renderReadDot(node, markers) {
+  if (!markers.length) {
+    return "";
+  }
+  const active = markers.filter((marker) => node.readMarkers && node.readMarkers[marker.name]);
+  const first = markers[0];
+  const on = active.length > 0;
+  return `<button class="sad-read-dot${on ? " is-done" : ""}" type="button" data-sad-read="${escapeHtml(first.name)}" data-sad-read-id="${escapeHtml(node.id)}" aria-pressed="${on}" title="${on ? "\u53D6\u6D88\u6807\u8BB0" : `\u6807\u8BB0\u4E3A${first.read}`}" aria-label="${on ? "\u53D6\u6D88\u6807\u8BB0" : `\u6807\u8BB0\u4E3A${first.read}`}\uFF1A${escapeHtml(node.title)}">${CHECK_ICON}</button>`;
+}
+function renderReadBadges(node, markers) {
+  if (!markers.length) {
+    return "";
+  }
+  return markers.map((marker) => {
+    const on = node.readMarkers && node.readMarkers[marker.name];
+    return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${on ? "read" : "unread"}" aria-pressed="${on}" title="${on ? `\u53D6\u6D88\u300C${marker.read}\u300D` : `\u6807\u8BB0\u4E3A\u300C${marker.unread}\u300D`}" aria-label="${marker.unread}/${marker.read}\uFF1A${escapeHtml(node.title)}">${on ? escapeHtml(marker.read) : escapeHtml(marker.unread)}</button>`;
+  }).join("");
+}
+function markerCounts(tree, markers) {
+  const counts = {};
+  markers.forEach((marker) => {
+    counts[marker.name] = { unread: 0, read: 0 };
+  });
+  tree.index.forEach((node) => {
+    markers.forEach((marker) => {
+      const state = node.readMarkers && node.readMarkers[marker.name];
+      if (state) {
+        counts[marker.name].read += 1;
+      } else if (!node.external && node.id !== tree.id) {
+        counts[marker.name].unread += 1;
+      }
+    });
+  });
+  return counts;
+}
+function nodeMatchesReadFilter(node, filter) {
+  if (!filter || filter === "all") {
+    return true;
+  }
+  const separator = filter.indexOf(":");
+  if (separator < 0) {
+    return true;
+  }
+  const kind = filter.slice(0, separator);
+  const name = filter.slice(separator + 1);
+  const on = Boolean(node.readMarkers && node.readMarkers[name]);
+  return kind === "read" ? on : !on;
+}
+function subtreeMatches(node, filter) {
+  if (nodeMatchesReadFilter(node, filter)) {
+    return true;
+  }
+  return (node.children || []).some((child) => subtreeMatches(child, filter));
+}
+function filterNodes(nodes, filter) {
+  if (!filter || filter === "all") {
+    return nodes;
+  }
+  return nodes.filter((node) => subtreeMatches(node, filter));
+}
+function renderReadFilter(tree, state, markers) {
+  if (!markers.length) {
+    return "";
+  }
+  const counts = markerCounts(tree, markers);
+  const current = state.readFilter || "all";
+  const button = (value, label, count, extraClass = "") => `<button class="sad-read-filter__option${current === value ? " is-active" : ""}${extraClass}" type="button" data-sad-read-filter="${escapeHtml(value)}">${escapeHtml(label)}${count > 0 ? ` <span class="sad-read-filter__count">${count}</span>` : ""}</button>`;
+  const options = [button("all", "\u5168\u90E8", 0)];
+  markers.forEach((marker) => {
+    const item = counts[marker.name];
+    options.push(button(`unread:${marker.name}`, marker.unread, item.unread, ` is-color-${marker.color}`));
+    options.push(button(`read:${marker.name}`, marker.read, item.read));
+  });
+  return `<span class="sad-read-filter" role="group" aria-label="\u9605\u8BFB\u6807\u8BB0\u7B5B\u9009">${options.join("")}</span>`;
+}
 function renderReferenceLine(state, key, label, references) {
   if (!references.length) {
     return "";
@@ -1424,13 +1675,17 @@ function renderRows(nodes, depth, state, config, parentId) {
   if (!nodes.length) {
     return "";
   }
+  const filtered = filterNodes(nodes, state.readFilter);
+  if (!filtered.length) {
+    return depth === 0 ? `<div class="siyuan-auto-directory__empty-filter">\u5F53\u524D\u7B5B\u9009\u4E0B\u6CA1\u6709\u6587\u6863</div>` : "";
+  }
   const pageSize = state.page.get(parentId) || PAGE_SIZE;
-  const visible = nodes.slice(0, pageSize);
+  const visible = filtered.slice(0, pageSize);
   const html = visible.map((node) => renderNode(node, depth, state, config)).join("");
-  if (nodes.length <= pageSize) {
+  if (filtered.length <= pageSize) {
     return html;
   }
-  return html + renderMore(parentId, nodes.length - pageSize);
+  return html + renderMore(parentId, filtered.length - pageSize);
 }
 function renderNode(node, depth, state, config) {
   const children = childLimit(node, depth, config);
@@ -1465,12 +1720,17 @@ ${timeDetail}` : ""}`;
   const toggle = hasChildren ? `<button class="siyuan-auto-directory__toggle" type="button" data-sad-toggle="${escapeHtml(node.id)}" aria-expanded="${expanded}" aria-label="${expanded ? "\u6536\u8D77" : "\u5C55\u5F00"}\uFF1A${escapeHtml(node.title)}">
       <svg aria-hidden="true"><use xlink:href="#iconRight"></use></svg>
     </button>` : `<span class="siyuan-auto-directory__toggle" aria-hidden="true"></span>`;
+  const markers = Array.isArray(state.readMarkers) ? state.readMarkers : [];
+  const readDot = markers.length && !node.external ? renderReadDot(node, markers) : "";
+  const readBadges = markers.length ? renderReadBadges(node, markers) : "";
+  const anyRead = markers.length && markers.some((marker) => node.readMarkers && node.readMarkers[marker.name]);
   return `<div class="siyuan-auto-directory__node" data-sad-node="${escapeHtml(node.id)}" data-sad-depth="${depth}">
-  <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
+  <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}${anyRead ? " is-read" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
     <label class="siyuan-auto-directory__check" title="\u9009\u62E9\uFF1A${escapeHtml(node.title)}">
       <input type="checkbox" data-sad-select="${escapeHtml(node.id)}" ${selected ? "checked" : ""} aria-label="\u9009\u62E9\uFF1A${escapeHtml(node.title)}">
     </label>
     ${toggle}
+    ${readDot}
     <div class="siyuan-auto-directory__row-main">
       <div class="siyuan-auto-directory__row-main-title">
         <button class="siyuan-auto-directory__name" type="button" data-sad-open="${escapeHtml(node.id)}" title="${escapeHtml(openTitle)}">${escapeHtml(node.title)}</button>
@@ -1482,6 +1742,7 @@ ${timeDetail}` : ""}`;
       ${incomingReferences}
     </div>
     ${inlineTags}
+    <span class="siyuan-auto-directory__markers">${readBadges}</span>
     ${showUpdatedTime ? `<span class="siyuan-auto-directory__time" title="\u6700\u540E\u4FEE\u6539\u65F6\u95F4\uFF1A${escapeHtml(updatedTime)}">${escapeHtml(updatedText)}</span>` : ""}
     ${count}
     <button class="siyuan-auto-directory__delete" type="button" data-sad-delete="${escapeHtml(node.id)}" title="\u5220\u9664\uFF1A${escapeHtml(node.title)}">\u5220\u9664</button>
@@ -1501,6 +1762,8 @@ function renderPanelHtml(tree, state, config, legacyIds = []) {
   const refText = refs ? ` \xB7 \u5F15\u7528 ${refs} \u7BC7` : "";
   const sourceText = showRefs ? "\u771F\u5B9E\u5B50\u6587\u6863\u5C42\u7EA7 + \u9010\u7BC7\u5F15\u7528" : "\u771F\u5B9E\u5B50\u6587\u6863\u5C42\u7EA7";
   const childNodes = tree.children.filter((node) => !node.external);
+  const readMarkers = Array.isArray(config.readMarkers) ? config.readMarkers : [];
+  const readFilter = renderReadFilter(tree, state, readMarkers);
   const legacy = legacyIds.length ? `<div class="siyuan-auto-directory__legacy">
   <span>\u68C0\u6D4B\u5230\u65E7\u7248\u76EE\u5F55\u5757 ${legacyIds.length} \u4E2A\u3002\u5F53\u524D\u6811\u5DF2\u6309\u771F\u5B9E\u6587\u6863\u91CD\u65B0\u5408\u5E76\uFF0C\u65E7\u5757\u53EF\u6E05\u7406\u4EE5\u907F\u514D\u91CD\u590D\u3002</span>
   <button type="button" data-sad-action="remove-legacy">\u5220\u9664\u65E7\u5757</button>
@@ -1517,6 +1780,7 @@ function renderPanelHtml(tree, state, config, legacyIds = []) {
     \u76EE\u5F55
   </span>
   <span class="siyuan-auto-directory__status">\u5171 ${total} \u7BC7${refText}${scope}</span>
+  ${readFilter}
   ${renderSortSelect(state)}
   <span class="siyuan-auto-directory__actions">
     <button class="siyuan-auto-directory__delete-selected" type="button" data-sad-action="delete-selected" ${selected ? "" : "disabled"}>${deleteLabel}</button>
@@ -1595,6 +1859,7 @@ var DirectoryPanel = class {
     this.signature = "";
     this.sortMode = "tree";
     this.sortDirection = "asc";
+    this.readFilter = "all";
     this.destroyed = false;
     this.observer = null;
     this.observerContent = null;
@@ -1657,6 +1922,7 @@ var DirectoryPanel = class {
       this.signature = "";
       this.sortMode = "tree";
       this.sortDirection = "asc";
+      this.readFilter = "all";
     }
     if (this.config.defaultExpandedDepth !== config.defaultExpandedDepth) {
       this.seeded = false;
@@ -1674,6 +1940,7 @@ var DirectoryPanel = class {
     this.navigation = this.plugin.navigationFor(context.id);
     this.config = config;
     this.legacyIds = new Set(legacyIds);
+    this.pruneReadFilter();
     pruneSelection(this.selection, tree);
     this.pruneReferenceExpanded();
     this.seedExpanded();
@@ -1685,6 +1952,19 @@ var DirectoryPanel = class {
     this.signature = next;
     this.render();
     return true;
+  }
+  pruneReadFilter() {
+    const markers = Array.isArray(this.config.readMarkers) ? this.config.readMarkers : [];
+    const filter = text(this.readFilter);
+    if (!filter || filter === "all") {
+      this.readFilter = "all";
+      return;
+    }
+    const separator = filter.indexOf(":");
+    const name = separator > 0 ? filter.slice(separator + 1) : "";
+    if (!markers.some((marker) => marker.name === name)) {
+      this.readFilter = "all";
+    }
   }
   ensurePlacement() {
     const content = contentElement(this.protyle);
@@ -1742,6 +2022,7 @@ var DirectoryPanel = class {
     if (!this.element) {
       return;
     }
+    this.readMarkers = Array.isArray(this.config.readMarkers) ? this.config.readMarkers : [];
     this.element.classList.remove("is-loading");
     this.element.removeAttribute("aria-busy");
     this.ensurePlacement();
@@ -1814,7 +2095,7 @@ var DirectoryPanel = class {
       const name = action.getAttribute("data-sad-action");
       if (name === "refresh") {
         this.signature = "";
-        this.plugin.refreshAll(this.protyle, { force: true });
+        this.plugin.forceRefreshAll(this.protyle);
       } else if (name === "settings") {
         this.plugin.openSetting();
       } else if (name === "delete-selected") {
@@ -1884,6 +2165,25 @@ var DirectoryPanel = class {
       event.preventDefault();
       event.stopPropagation();
       await this.confirmDelete([remove.getAttribute("data-sad-delete")]);
+      return;
+    }
+    const readFilter = target.closest("[data-sad-read-filter]");
+    if (readFilter) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.readFilter = text(readFilter.getAttribute("data-sad-read-filter")) || "all";
+      this.render();
+      return;
+    }
+    const readToggle = target.closest("[data-sad-read]");
+    if (readToggle) {
+      event.preventDefault();
+      event.stopPropagation();
+      const markerName = readToggle.getAttribute("data-sad-read");
+      const nodeId = readToggle.getAttribute("data-sad-read-id");
+      if (markerName && nodeId) {
+        await this.toggleReadMarker(nodeId, markerName, readToggle);
+      }
       return;
     }
     const open = target.closest("[data-sad-open]");
@@ -2077,7 +2377,7 @@ var DirectoryPanel = class {
       (0, import_siyuan3.showMessage)(`\u5DF2\u5C06\u300C${source.title}\u300D\u79FB\u52A8\u5230\u300C${target.title}\u300D${relation}`);
       this.selection.delete(source.id);
       this.signature = "";
-      this.plugin.refreshAll(this.protyle, { force: true });
+      this.plugin.forceRefreshAll(this.protyle);
     } catch (error) {
       console.error("[siyuan-auto-directory] \u79FB\u52A8\u6587\u6863\u5931\u8D25", error);
       (0, import_siyuan3.showMessage)("\u79FB\u52A8\u6587\u6863\u5931\u8D25\uFF1A" + error.message);
@@ -2129,32 +2429,65 @@ var DirectoryPanel = class {
       `\u5C06\u5220\u9664 ${nodes.length} \u7BC7\u6587\u6863\uFF1A${names}${extra}\u3002\u5220\u9664\u540E\u65E0\u6CD5\u5728\u76EE\u5F55\u4E2D\u6062\u590D\uFF0C\u8BF7\u786E\u8BA4\u6587\u6863\u6811\u4E2D\u6CA1\u6709\u9700\u8981\u4FDD\u7559\u7684\u5185\u5BB9\u3002`,
       async () => {
         try {
-          const paths = [];
-          for (const node of nodes) {
+          const paths = await Promise.all(nodes.map(async (node) => {
             if (node.path) {
-              paths.push(node.path);
-              continue;
+              return node.path;
             }
-            const data = await getDocPath(node.id);
-            if (data && data.path) {
-              paths.push(data.path);
+            try {
+              const data = await getDocPath(node.id);
+              return data && data.path ? data.path : "";
+            } catch (error) {
+              console.warn("[siyuan-auto-directory] \u8BFB\u53D6\u6587\u6863\u8DEF\u5F84\u5931\u8D25", node.id, error);
+              return "";
             }
-          }
-          if (!paths.length) {
+          }));
+          const valid = paths.filter(Boolean);
+          if (!valid.length) {
             (0, import_siyuan3.showMessage)("\u6CA1\u6709\u627E\u5230\u53EF\u5220\u9664\u7684\u6587\u6863\u8DEF\u5F84");
             return;
           }
-          await removeDocuments(paths);
+          await removeDocuments(valid);
           this.selection.clear();
-          (0, import_siyuan3.showMessage)(`\u5DF2\u5220\u9664 ${paths.length} \u7BC7\u6587\u6863`);
+          (0, import_siyuan3.showMessage)(`\u5DF2\u5220\u9664 ${valid.length} \u7BC7\u6587\u6863`);
           this.signature = "";
-          this.plugin.refreshAll(this.protyle, { force: true });
+          this.plugin.forceRefreshAll(this.protyle);
         } catch (error) {
           console.error("[siyuan-auto-directory] \u5220\u9664\u6587\u6863\u5931\u8D25", error);
           (0, import_siyuan3.showMessage)("\u5220\u9664\u6587\u6863\u5931\u8D25\uFF1A" + error.message);
         }
       }
     );
+  }
+  // 切换阅读标记：写入/清除文档的 custom-<name> 属性（IAL），不产生正文事务。
+  async toggleReadMarker(nodeId, markerName, button) {
+    const marker = (this.config.readMarkers || []).find((item) => item.name === markerName);
+    const node = this.visibleNode(nodeId);
+    if (!marker || !node) {
+      return;
+    }
+    const turningOn = !(node.readMarkers && node.readMarkers[markerName]);
+    if (button) {
+      button.disabled = true;
+    }
+    try {
+      await setBlockAttrs(nodeId, { [`custom-${marker.name}`]: turningOn ? "1" : "" });
+      if (!node.readMarkers) {
+        node.readMarkers = {};
+      }
+      if (turningOn) {
+        node.readMarkers[markerName] = true;
+      } else {
+        delete node.readMarkers[markerName];
+      }
+      this.render();
+    } catch (error) {
+      console.error("[siyuan-auto-directory] \u5207\u6362\u9605\u8BFB\u6807\u8BB0\u5931\u8D25", nodeId, error);
+      (0, import_siyuan3.showMessage)("\u5207\u6362\u9605\u8BFB\u6807\u8BB0\u5931\u8D25\uFF1A" + error.message);
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+      }
+    }
   }
   async removeLegacy() {
     const ids = Array.from(this.legacyIds);
@@ -2171,7 +2504,7 @@ var DirectoryPanel = class {
           this.syncLegacyVisibility();
           (0, import_siyuan3.showMessage)("\u65E7\u7248\u76EE\u5F55\u5757\u5DF2\u6E05\u7406");
           this.render();
-          this.plugin.refreshAll(this.protyle, { force: true });
+          this.plugin.forceRefreshAll(this.protyle);
         } catch (error) {
           console.error("[siyuan-auto-directory] \u6E05\u7406\u65E7\u7248\u76EE\u5F55\u5757\u5931\u8D25", error);
           (0, import_siyuan3.showMessage)("\u6E05\u7406\u65E7\u7248\u76EE\u5F55\u5757\u5931\u8D25\uFF1A" + error.message);
@@ -2763,6 +3096,7 @@ var ACTIVE_CLASS = "sad-outline-active";
 var SCROLL_HIDE_CLASS = "sad-outline-hide-scrollbar";
 var READING_OFFSET = 64;
 var SELECTION_DELAY = 160;
+var SELECTION_HOLD = 800;
 var ICON_UP = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 21 16 11l6 10"/></svg>';
 var ICON_DOWN = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 11 16 21l6-10"/></svg>';
 var ICON_LEFT = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M20 10 12 16l8 6"/></svg>';
@@ -2926,6 +3260,7 @@ var OutlinePanel = class {
     this.collapsed = false;
     this.expanded = false;
     this.lockUntil = 0;
+    this.selectionHoldUntil = 0;
     this.edgeTimer = 0;
     this.frame = 0;
     this.resizeTimer = 0;
@@ -3102,6 +3437,9 @@ var OutlinePanel = class {
       return;
     }
     if (!force && Date.now() < this.lockUntil) {
+      return;
+    }
+    if (!force && Date.now() < this.selectionHoldUntil) {
       return;
     }
     const container = this.scrollContainer();
@@ -3410,10 +3748,20 @@ var OutlinePanel = class {
     if (!block) {
       return;
     }
+    const selfId = text(block.getAttribute("data-node-id"));
+    if (selfId && this.headings.some((heading) => heading.id === selfId)) {
+      this.holdForSelection();
+      this.setCurrent(selfId);
+      return;
+    }
     const id = this.headingBefore(block);
     if (id) {
+      this.holdForSelection();
       this.setCurrent(id);
     }
+  }
+  holdForSelection() {
+    this.selectionHoldUntil = Date.now() + SELECTION_HOLD;
   }
   blockElement(node) {
     const element = node && node.nodeType === 1 ? node : node && node.parentElement;
@@ -3430,7 +3778,9 @@ var OutlinePanel = class {
         return;
       }
       const position = element.compareDocumentPosition(block);
-      if (position & Node.DOCUMENT_POSITION_FOLLOWING) {
+      const inside = position & Node.DOCUMENT_POSITION_CONTAINED_BY;
+      const before = position & Node.DOCUMENT_POSITION_FOLLOWING;
+      if (before || inside) {
         current = heading.id;
       }
     });
@@ -3534,6 +3884,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     this.overlay = null;
     this.workspaceForest = null;
     this.workspaceForestAt = 0;
+    this.lastForceRefreshAt = 0;
     this.onProtyleEvent = this.onProtyleEvent.bind(this);
     this.onWsMain = this.onWsMain.bind(this);
     this.onGlobalKeydown = this.onGlobalKeydown.bind(this);
@@ -3633,6 +3984,9 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     }
     this.workspaceForest = null;
     this.workspaceForestAt = 0;
+    if (Date.now() - this.lastForceRefreshAt < 800) {
+      return;
+    }
     const delay = detail.cmd === "transactions" ? 650 : 140;
     this.protyles.forEach((protyle) => {
       const element = protyle && protyle.element;
@@ -3854,6 +4208,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     const tree = buildTree(rows, context.id, hpath, context.path, notebookRoot);
     await this.applyFileTreeOrder(context, tree);
     applyPinnedNodes(tree, this.pins);
+    this.applyReadMarkers(tree);
     const showRefs = this.config.showReferencedDocs !== false;
     const showTags = this.config.showDocumentTags !== false;
     const refsTask = showRefs ? Promise.all([
@@ -3893,6 +4248,16 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     if (orderMap.size) {
       applyTreeOrder(tree, orderMap);
     }
+  }
+  // 读取文档 ial 里的 custom-<name> 标记状态；关闭功能或未配置标记时跳过。
+  async applyReadMarkers(tree) {
+    const markers = Array.isArray(this.config.readMarkers) ? this.config.readMarkers : [];
+    if (!markers.length || !tree || !tree.index) {
+      return;
+    }
+    const names = markers.map((marker) => marker.name);
+    const rows = await queryReadMarkerRows(Array.from(tree.index.keys()), names).catch(() => []);
+    applyReadMarkers(tree, rows, names);
   }
   async mergeDocumentTags(tree) {
     let rows = [];
@@ -4062,6 +4427,10 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
   reloadPanels() {
     this.panels.forEach((panel) => panel.ensurePlacement());
     this.protyles.forEach((protyle) => this.schedule(protyle, 0));
+  }
+  forceRefreshAll(protyle) {
+    this.lastForceRefreshAt = Date.now();
+    return this.refreshAll(protyle, { force: true });
   }
   rememberNavigation(context, title, targetId) {
     const target = text(targetId);

@@ -15,8 +15,8 @@ import {
     queryTagRows,
     queryTreeRows,
     queryWorkspaceDocRows,
-} from "./api.js";
-import { DEFAULT_CONFIG, WS_COMMANDS } from "./constants.js";
+    queryReadMarkerRows,
+} from "./api.js";import { DEFAULT_CONFIG, WS_COMMANDS } from "./constants.js";
 import { normalizeConfig } from "./config.js";
 import {
     documentIdOf,
@@ -35,6 +35,7 @@ import {
     applyIncomingReferences,
     applyDocumentTags,
     applyPinnedNodes,
+    applyReadMarkers,
     applyTreeOrder,
     buildTree,
     collectParentKeys,
@@ -60,6 +61,7 @@ export class AutoDirectoryPlugin extends Plugin {
         this.overlay = null;
         this.workspaceForest = null;
         this.workspaceForestAt = 0;
+        this.lastForceRefreshAt = 0;
         this.onProtyleEvent = this.onProtyleEvent.bind(this);
         this.onWsMain = this.onWsMain.bind(this);
         this.onGlobalKeydown = this.onGlobalKeydown.bind(this);
@@ -171,6 +173,11 @@ export class AutoDirectoryPlugin extends Plugin {
         }
         this.workspaceForest = null;
         this.workspaceForestAt = 0;
+        // 面板主动 force 刷新（删除/移动/手动刷新）后，内核广播会紧随其后到达，
+        // 800ms 内的重复广播不再触发第二轮全量刷新，避免一次操作跑两遍。
+        if (Date.now() - this.lastForceRefreshAt < 800) {
+            return;
+        }
         const delay = detail.cmd === "transactions" ? 650 : 140;
         this.protyles.forEach((protyle) => {
             const element = protyle && protyle.element;
@@ -400,6 +407,7 @@ export class AutoDirectoryPlugin extends Plugin {
         const tree = buildTree(rows, context.id, hpath, context.path, notebookRoot);
         await this.applyFileTreeOrder(context, tree);
         applyPinnedNodes(tree, this.pins);
+        this.applyReadMarkers(tree);
         const showRefs = this.config.showReferencedDocs !== false;
         const showTags = this.config.showDocumentTags !== false;
         const refsTask = showRefs
@@ -444,6 +452,17 @@ export class AutoDirectoryPlugin extends Plugin {
         if (orderMap.size) {
             applyTreeOrder(tree, orderMap);
         }
+    }
+
+    // 读取文档 ial 里的 custom-<name> 标记状态；关闭功能或未配置标记时跳过。
+    async applyReadMarkers(tree) {
+        const markers = Array.isArray(this.config.readMarkers) ? this.config.readMarkers : [];
+        if (!markers.length || !tree || !tree.index) {
+            return;
+        }
+        const names = markers.map((marker) => marker.name);
+        const rows = await queryReadMarkerRows(Array.from(tree.index.keys()), names).catch(() => []);
+        applyReadMarkers(tree, rows, names);
     }
 
     async mergeDocumentTags(tree) {
@@ -619,6 +638,11 @@ export class AutoDirectoryPlugin extends Plugin {
     reloadPanels() {
         this.panels.forEach((panel) => panel.ensurePlacement());
         this.protyles.forEach((protyle) => this.schedule(protyle, 0));
+    }
+
+    forceRefreshAll(protyle) {
+        this.lastForceRefreshAt = Date.now();
+        return this.refreshAll(protyle, {force: true});
     }
 
     rememberNavigation(context, title, targetId) {

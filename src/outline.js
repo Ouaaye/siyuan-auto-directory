@@ -4,6 +4,9 @@ const ACTIVE_CLASS = "sad-outline-active";
 const SCROLL_HIDE_CLASS = "sad-outline-hide-scrollbar";
 const READING_OFFSET = 64;
 const SELECTION_DELAY = 160;
+// 编辑时以光标为准：光标更新高亮后短暂压制滚动重算，
+// 避免思源为保持光标可见而触发的自动滚动把高亮拉回“阅读线”位置。
+const SELECTION_HOLD = 800;
 
 const ICON_UP = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 21 16 11l6 10"/></svg>';
 const ICON_DOWN = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 11 16 21l6-10"/></svg>';
@@ -202,6 +205,7 @@ export class OutlinePanel {
         this.collapsed = false;
         this.expanded = false;
         this.lockUntil = 0;
+        this.selectionHoldUntil = 0;
         this.edgeTimer = 0;
         this.frame = 0;
         this.resizeTimer = 0;
@@ -391,6 +395,10 @@ export class OutlinePanel {
             return;
         }
         if (!force && Date.now() < this.lockUntil) {
+            return;
+        }
+        // 编辑时以光标为准：滚动重算短暂让位，防止打字时高亮跳回阅读线位置。
+        if (!force && Date.now() < this.selectionHoldUntil) {
             return;
         }
         const container = this.scrollContainer();
@@ -724,10 +732,22 @@ export class OutlinePanel {
         if (!block) {
             return;
         }
+        // 光标落在标题块上（含标题内部换行后的正文）时，直接以这个标题为准。
+        const selfId = text(block.getAttribute("data-node-id"));
+        if (selfId && this.headings.some((heading) => heading.id === selfId)) {
+            this.holdForSelection();
+            this.setCurrent(selfId);
+            return;
+        }
         const id = this.headingBefore(block);
         if (id) {
+            this.holdForSelection();
             this.setCurrent(id);
         }
+    }
+
+    holdForSelection() {
+        this.selectionHoldUntil = Date.now() + SELECTION_HOLD;
     }
 
     blockElement(node) {
@@ -746,7 +766,9 @@ export class OutlinePanel {
                 return;
             }
             const position = element.compareDocumentPosition(block);
-            if (position & Node.DOCUMENT_POSITION_FOLLOWING) {
+            const inside = position & Node.DOCUMENT_POSITION_CONTAINED_BY;
+            const before = position & Node.DOCUMENT_POSITION_FOLLOWING;
+            if (before || inside) {
                 current = heading.id;
             }
         });

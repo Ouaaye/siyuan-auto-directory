@@ -58,10 +58,27 @@
 }
 
 .siyuan-auto-directory__header {
+  position: sticky;
+  top: -17px;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
+  padding: 8px 0 6px;
+  background: color-mix(in srgb, var(--sad-surface) 94%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.siyuan-auto-directory__header::after {
+  content: "";
+  position: absolute;
+  right: -18px;
+  bottom: 0;
+  left: -18px;
+  height: 1px;
+  background: color-mix(in srgb, var(--sad-border) 55%, transparent);
+  pointer-events: none;
 }
 
 .siyuan-auto-directory__navigation {
@@ -1545,4 +1562,247 @@
   .sad-outline__tool::after {
     transition: none;
   }
+}
+
+/* ===== 阅读标记（已读/未读） ===== */
+
+/* 行首状态点：常驻小圆圈，空心 = 未标记，实心 ✓ = 已标记 */
+.sad-read-dot {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  margin: 0 1px 0 3px;
+  padding: 0;
+  border: 1.5px solid var(--sad-muted);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.sad-read-dot svg {
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+}
+
+.sad-read-dot:hover,
+.sad-read-dot:focus-visible {
+  border-color: var(--sad-accent);
+  outline: none;
+}
+
+.sad-read-dot.is-done {
+  border-color: var(--sad-accent);
+  background: var(--sad-accent);
+}
+
+.sad-read-dot.is-done svg {
+  opacity: 1;
+}
+
+.sad-read-dot:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+/* 右侧胶囊：与时间戳同一列对齐，长标题也不会挤压 */
+.siyuan-auto-directory__markers {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 132px;
+  overflow: hidden;
+}
+
+.sad-read-badge {
+  flex: 0 0 auto;
+  max-width: 62px;
+  overflow: hidden;
+  padding: 1px 7px;
+  border: 1px solid var(--sad-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sad-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  opacity: .85;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.sad-read-badge:hover,
+.sad-read-badge:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+
+.sad-read-badge.is-on {
+  opacity: 1;
+}
+
+.sad-read-badge.is-blue.is-on {
+  border-color: color-mix(in srgb, var(--sad-accent) 40%, var(--sad-border));
+  background: var(--sad-accent-soft);
+  color: var(--sad-accent);
+}
+
+.sad-read-badge.is-purple.is-on {
+  border-color: color-mix(in srgb, #b07de8 45%, var(--sad-border));
+  background: color-mix(in srgb, #b07de8 13%, transparent);
+  color: #b07de8;
+}
+
+.sad-read-badge.is-red.is-on {
+  border-color: color-mix(in srgb, #e8635a 45%, var(--sad-border));
+  background: color-mix(in srgb, #e8635a 13%, transparent);
+  color: #e8635a;
+}
+
+.sad-read-badge.is-green.is-on {
+  border-color: color-mix(in srgb, #4caf7d 45%, var(--sad-border));
+  background: color-mix(in srgb, #4caf7d 13%, transparent);
+  color: #4caf7d;
+}
+
+.sad-read-badge.is-orange.is-on {
+  border-color: color-mix(in srgb, #e8a13c 45%, var(--sad-border));
+  background: color-mix(in srgb, #e8a13c 14%, transparent);
+  color: #e8a13c;
+}
+
+.sad-read-badge:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+/* 工具栏筛选：分段控件 + 计数 */
+.sad-read-filter {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--sad-border);
+  border-radius: 7px;
+}
+
+.sad-read-filter__option {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--sad-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sad-read-filter__option + .sad-read-filter__option {
+  border-left: 1px solid var(--sad-border);
+}
+
+.sad-read-filter__option:hover:not(.is-active) {
+  color: var(--sad-accent);
+}
+
+.sad-read-filter__option.is-active {
+  background: var(--sad-accent-soft);
+  color: var(--sad-accent);
+  font-weight: 600;
+}
+
+.sad-read-filter__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sad-muted) 22%, transparent);
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sad-read-filter__option.is-color-blue.is-active .sad-read-filter__count {
+  background: var(--sad-accent);
+  color: #fff;
+}
+
+.sad-read-filter__option.is-color-purple.is-active .sad-read-filter__count {
+  background: #b07de8;
+  color: #fff;
+}
+
+.sad-read-filter__option.is-color-red.is-active .sad-read-filter__count {
+  background: #e8635a;
+  color: #fff;
+}
+
+.sad-read-filter__option.is-color-green.is-active .sad-read-filter__count {
+  background: #4caf7d;
+  color: #fff;
+}
+
+.sad-read-filter__option.is-color-orange.is-active .sad-read-filter__count {
+  background: #e8a13c;
+  color: #fff;
+}
+
+/* 筛选后无结果的提示行 */
+.siyuan-auto-directory__empty-filter {
+  padding: 10px 0;
+  color: var(--sad-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* 已读行整体淡显，标题划线 */
+.siyuan-auto-directory__row.is-read .siyuan-auto-directory__name {
+  opacity: .68;
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--sad-muted) 50%, transparent);
+  text-decoration-thickness: 1px;
+}
+
+/* 设置对话框：阅读标记行 */
+.sad-settings__marker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.sad-settings__marker-row .b3-text-field {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+.sad-settings__marker-add {
+  margin-top: 6px;
+  height: 26px;
+  padding: 0 12px;
+  font-size: 12px;
 }

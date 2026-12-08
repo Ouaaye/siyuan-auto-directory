@@ -40,6 +40,7 @@ export function createNode(row, overrides = {}) {
         external: false,
         pinned: false,
         tags: [],
+        readMarkers: {},
         ...overrides,
     };
 }
@@ -329,6 +330,50 @@ export function parseDocumentTags(value) {
     return tags;
 }
 
+// 从 ial JSON 串中提取 custom-<name> 属性，返回 {name: true} 形式。
+export function parseReadMarkers(ial, names) {
+    let parsed = null;
+    if (ial && typeof ial === "object") {
+        parsed = ial;
+    } else {
+        const raw = text(ial).trim();
+        if (!raw) {
+            return {};
+        }
+        try {
+            parsed = JSON.parse(raw);
+        } catch (error) {
+            return {};
+        }
+    }
+    if (!parsed || typeof parsed !== "object") {
+        return {};
+    }
+    const result = {};
+    (names || []).forEach((name) => {
+        const value = parsed[`custom-${name}`];
+        if (value === "1" || value === 1 || value === true || value === "true") {
+            result[name] = true;
+        }
+    });
+    return result;
+}
+
+export function applyReadMarkers(tree, rows, names) {
+    if (!names.length) {
+        return;
+    }
+    const byId = new Map();
+    (rows || []).forEach((row) => {
+        if (row && row.id) {
+            byId.set(row.id, row.ial);
+        }
+    });
+    tree.index.forEach((node, id) => {
+        node.readMarkers = parseReadMarkers(byId.get(id), names);
+    });
+}
+
 export function applyDocumentTags(tree, rows) {
     const tagsById = new Map();
     (rows || []).forEach((row) => {
@@ -445,6 +490,7 @@ export function signature(tree, context, config) {
             node.external ? 1 : 0,
             node.pinned ? 1 : 0,
             (node.tags || []).join("~"),
+            Object.entries(node.readMarkers || {}).filter(([, value]) => value).map(([key]) => key).join("~"),
             (node.referenceSources || []).map((source) => [
                 source.id,
                 source.title,
@@ -472,6 +518,7 @@ export function signature(tree, context, config) {
         config.showDocumentTags,
         config.showCreatedTime,
         config.showUpdatedTime,
+        (config.readMarkers || []).map((marker) => [marker.name, marker.unread, marker.read, marker.color].join("~")).join(","),
         parts.join("|"),
     ].join("::"));
 }

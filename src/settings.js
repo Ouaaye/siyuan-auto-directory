@@ -19,6 +19,15 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
     <span class="sad-settings__hint">默认 Ctrl+Alt+D。可在「思源设置 → 快捷键」搜索“快速目录”自定义；快捷键由思源统一管理，避免与其它命令冲突。</span>
   </div>
   <div class="sad-settings__divider"></div>
+  <div class="sad-settings__field">
+    <span class="sad-settings__label">阅读标记</span>
+    <span class="sad-settings__hint">在目录行显示已读/未读状态并可一键切换。写入文档的自定义属性（custom-属性名），不改正文，多设备同步不丢失。最多 5 个，各标记独立。</span>
+  </div>
+  <div class="sad-settings__group" data-sad-markers-group>
+    <div data-sad-marker-rows></div>
+    <button type="button" class="b3-button b3-button--outline sad-settings__marker-add" data-sad-marker-add>+ 添加标记</button>
+  </div>
+  <div class="sad-settings__divider"></div>
   <label class="sad-settings__toggle">
     <span class="sad-settings__toggle-text">
       <span class="sad-settings__label">默认展开目录</span>
@@ -157,6 +166,78 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
     const outlineFollow = dialog.element.querySelector("#sad-outline-follow");
     const outlineWidth = dialog.element.querySelector("#sad-outline-width");
     const outlineGroup = dialog.element.querySelector("[data-sad-outline-group]");
+    // 阅读标记编辑：行内改属性名/文案，可增删；颜色按顺序自动轮换。
+    const markerRows = dialog.element.querySelector("[data-sad-marker-rows]");
+    const markerColors = ["blue", "purple", "red", "green", "orange"];
+    const sanitizeMarkerName = (value) => String(value || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
+    let markers = Array.isArray(config.readMarkers) ? config.readMarkers.map((marker) => ({...marker})) : [];
+    const markerRowHtml = (marker) => `<div class="sad-settings__marker-row" data-sad-marker-row>
+    <input class="b3-text-field" data-sad-marker-name placeholder="属性名如 read" value="${marker.name || ""}" spellcheck="false" style="width:110px">
+    <input class="b3-text-field" data-sad-marker-unread placeholder="未读" value="${marker.unread || "未读"}" style="width:70px">
+    <input class="b3-text-field" data-sad-marker-read placeholder="已读" value="${marker.read || "已读"}" style="width:70px">
+    <span class="sad-settings__marker-color" data-sad-marker-color style="width:12px;height:12px;border-radius:50%;display:inline-block;flex:0 0 auto"></span>
+    <button type="button" class="b3-button b3-button--cancel" data-sad-marker-remove title="删除此标记" style="height:24px;padding:0 8px">✕</button>
+  </div>`;
+    const syncMarkerColors = () => {
+        if (!markerRows) {
+            return;
+        }
+        Array.from(markerRows.querySelectorAll("[data-sad-marker-row]")).forEach((row, index) => {
+            const color = markerColors[index % markerColors.length];
+            row.setAttribute("data-color", color);
+            const dot = row.querySelector("[data-sad-marker-color]");
+            if (dot) {
+                const palette = {blue: "var(--b3-theme-primary, #5b9cf6)", purple: "#b07de8", red: "#e8635a", green: "#4caf7d", orange: "#e8a13c"};
+                dot.style.background = palette[color] || color;
+            }
+        });
+    };
+    const renderMarkerRows = () => {
+        if (!markerRows) {
+            return;
+        }
+        markerRows.innerHTML = markers.map(markerRowHtml).join("");
+        syncMarkerColors();
+    };
+    const collectMarkers = () => {
+        if (!markerRows) {
+            return markers;
+        }
+        const rows = Array.from(markerRows.querySelectorAll("[data-sad-marker-row]"));
+        return rows.map((row, index) => ({
+            name: sanitizeMarkerName(row.querySelector("[data-sad-marker-name]") && row.querySelector("[data-sad-marker-name]").value),
+            unread: String((row.querySelector("[data-sad-marker-unread]") || {}).value || "未读").trim().slice(0, 12) || "未读",
+            read: String((row.querySelector("[data-sad-marker-read]") || {}).value || "已读").trim().slice(0, 12) || "已读",
+            color: markerColors[index % markerColors.length],
+        }));
+    };
+    if (markerRows) {
+        renderMarkerRows();
+        markerRows.addEventListener("input", syncMarkerColors);
+        markerRows.addEventListener("click", (event) => {
+            const remove = event.target && event.target.closest && event.target.closest("[data-sad-marker-remove]");
+            if (!remove) {
+                return;
+            }
+            const row = remove.closest("[data-sad-marker-row]");
+            if (row) {
+                row.remove();
+                syncMarkerColors();
+            }
+        });
+        const addButton = dialog.element.querySelector("[data-sad-marker-add]");
+        if (addButton) {
+            addButton.addEventListener("click", () => {
+                if (markerRows.querySelectorAll("[data-sad-marker-row]").length >= 5) {
+                    showMessage("最多 5 个阅读标记");
+                    return;
+                }
+                markers = collectMarkers();
+                markers.push({name: "", unread: "未读", read: "已读"});
+                renderMarkerRows();
+            });
+        }
+    }
     const syncOutlineState = () => {
         const enabled = Boolean(outline && outline.checked);
         [outlineText, outlineFollow, outlineWidth].forEach((input) => {
@@ -202,6 +283,7 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
                 340,
                 config.outlineWidth
             ),
+            readMarkers: collectMarkers(),
             confirmMove: moveConfirm ? moveConfirm.checked : config.confirmMove,
         });
         try {

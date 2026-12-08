@@ -1,5 +1,5 @@
 import { confirm, showMessage } from "siyuan";
-import { getDocPath, moveDocsByID, removeDocuments, reorderDocs } from "./api.js";
+import { getDocPath, moveDocsByID, removeDocuments, reorderDocs, setBlockAttrs } from "./api.js";
 import { AUTO_EXPAND_LIMIT, PANEL_ATTR, PAGE_SIZE } from "./constants.js";
 import { contentElement, contextsDiffer, cssEscape, editorElement, text } from "./dom.js";
 import { removeLegacyBlocks } from "./legacy.js";
@@ -42,6 +42,7 @@ export class DirectoryPanel {
         this.signature = "";
         this.sortMode = "tree";
         this.sortDirection = "asc";
+        this.readFilter = "all";
         this.destroyed = false;
         this.observer = null;
         this.observerContent = null;
@@ -112,6 +113,7 @@ export class DirectoryPanel {
             this.signature = "";
             this.sortMode = "tree";
             this.sortDirection = "asc";
+            this.readFilter = "all";
         }
         if (this.config.defaultExpandedDepth !== config.defaultExpandedDepth) {
             this.seeded = false;
@@ -129,6 +131,7 @@ export class DirectoryPanel {
         this.navigation = this.plugin.navigationFor(context.id);
         this.config = config;
         this.legacyIds = new Set(legacyIds);
+        this.pruneReadFilter();
         pruneSelection(this.selection, tree);
         this.pruneReferenceExpanded();
         this.seedExpanded();
@@ -140,6 +143,20 @@ export class DirectoryPanel {
         this.signature = next;
         this.render();
         return true;
+    }
+
+    pruneReadFilter() {
+        const markers = Array.isArray(this.config.readMarkers) ? this.config.readMarkers : [];
+        const filter = text(this.readFilter);
+        if (!filter || filter === "all") {
+            this.readFilter = "all";
+            return;
+        }
+        const separator = filter.indexOf(":");
+        const name = separator > 0 ? filter.slice(separator + 1) : "";
+        if (!markers.some((marker) => marker.name === name)) {
+            this.readFilter = "all";
+        }
     }
 
     ensurePlacement() {
@@ -201,6 +218,7 @@ export class DirectoryPanel {
         if (!this.element) {
             return;
         }
+        this.readMarkers = Array.isArray(this.config.readMarkers) ? this.config.readMarkers : [];
         this.element.classList.remove("is-loading");
         this.element.removeAttribute("aria-busy");
         this.ensurePlacement();
@@ -279,7 +297,7 @@ export class DirectoryPanel {
             const name = action.getAttribute("data-sad-action");
             if (name === "refresh") {
                 this.signature = "";
-                this.plugin.refreshAll(this.protyle, {force: true});
+                this.plugin.forceRefreshAll(this.protyle);
             } else if (name === "settings") {
                 this.plugin.openSetting();
             } else if (name === "delete-selected") {
@@ -349,6 +367,25 @@ export class DirectoryPanel {
             event.preventDefault();
             event.stopPropagation();
             await this.confirmDelete([remove.getAttribute("data-sad-delete")]);
+            return;
+        }
+        const readFilter = target.closest("[data-sad-read-filter]");
+        if (readFilter) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.readFilter = text(readFilter.getAttribute("data-sad-read-filter")) || "all";
+            this.render();
+            return;
+        }
+        const readToggle = target.closest("[data-sad-read]");
+        if (readToggle) {
+            event.preventDefault();
+            event.stopPropagation();
+            const markerName = readToggle.getAttribute("data-sad-read");
+            const nodeId = readToggle.getAttribute("data-sad-read-id");
+            if (markerName && nodeId) {
+                await this.toggleReadMarker(nodeId, markerName, readToggle);
+            }
             return;
         }
         const open = target.closest("[data-sad-open]");
@@ -559,7 +596,7 @@ export class DirectoryPanel {
             showMessage(`已将「${source.title}」移动到「${target.title}」${relation}`);
             this.selection.delete(source.id);
             this.signature = "";
-            this.plugin.refreshAll(this.protyle, {force: true});
+            this.plugin.forceRefreshAll(this.protyle);
         } catch (error) {
             console.error("[siyuan-auto-directory] 移动文档失败", error);
             showMessage("移动文档失败：" + error.message);
@@ -614,32 +651,67 @@ export class DirectoryPanel {
             `将删除 ${nodes.length} 篇文档：${names}${extra}。删除后无法在目录中恢复，请确认文档树中没有需要保留的内容。`,
             async () => {
                 try {
-                    const paths = [];
-                    for (const node of nodes) {
+                    const paths = await Promise.all(nodes.map(async (node) => {
                         if (node.path) {
-                            paths.push(node.path);
-                            continue;
+                            return node.path;
                         }
-                        const data = await getDocPath(node.id);
-                        if (data && data.path) {
-                            paths.push(data.path);
+                        try {
+                            const data = await getDocPath(node.id);
+                            return data && data.path ? data.path : "";
+                        } catch (error) {
+                            console.warn("[siyuan-auto-directory] 读取文档路径失败", node.id, error);
+                            return "";
                         }
-                    }
-                    if (!paths.length) {
+                    }));
+                    const valid = paths.filter(Boolean);
+                    if (!valid.length) {
                         showMessage("没有找到可删除的文档路径");
                         return;
                     }
-                    await removeDocuments(paths);
+                    await removeDocuments(valid);
                     this.selection.clear();
-                    showMessage(`已删除 ${paths.length} 篇文档`);
+                    showMessage(`已删除 ${valid.length} 篇文档`);
                     this.signature = "";
-                    this.plugin.refreshAll(this.protyle, {force: true});
+                    this.plugin.forceRefreshAll(this.protyle);
                 } catch (error) {
                     console.error("[siyuan-auto-directory] 删除文档失败", error);
                     showMessage("删除文档失败：" + error.message);
                 }
             }
         );
+    }
+
+    // 切换阅读标记：写入/清除文档的 custom-<name> 属性（IAL），不产生正文事务。
+    async toggleReadMarker(nodeId, markerName, button) {
+        const marker = (this.config.readMarkers || []).find((item) => item.name === markerName);
+        const node = this.visibleNode(nodeId);
+        if (!marker || !node) {
+            return;
+        }
+        const turningOn = !(node.readMarkers && node.readMarkers[markerName]);
+        if (button) {
+            button.disabled = true;
+        }
+        try {
+            await setBlockAttrs(nodeId, {[`custom-${marker.name}`]: turningOn ? "1" : ""});
+            if (!node.readMarkers) {
+                node.readMarkers = {};
+            }
+            if (turningOn) {
+                node.readMarkers[markerName] = true;
+            } else {
+                delete node.readMarkers[markerName];
+            }
+            // 乐观更新：只重渲染面板，不触发全量刷新（避免和内核事务广播叠加）。
+            this.render();
+        } catch (error) {
+            console.error("[siyuan-auto-directory] 切换阅读标记失败", nodeId, error);
+            showMessage("切换阅读标记失败：" + error.message);
+        } finally {
+            if (button && button.isConnected) {
+                button.disabled = false;
+            }
+        }
     }
 
     async removeLegacy() {
@@ -657,7 +729,7 @@ export class DirectoryPanel {
                     this.syncLegacyVisibility();
                     showMessage("旧版目录块已清理");
                     this.render();
-                    this.plugin.refreshAll(this.protyle, {force: true});
+                    this.plugin.forceRefreshAll(this.protyle);
                 } catch (error) {
                     console.error("[siyuan-auto-directory] 清理旧版目录块失败", error);
                     showMessage("清理旧版目录块失败：" + error.message);

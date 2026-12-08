@@ -244,6 +244,36 @@ export function removeDocuments(paths) {
     return post("/api/filetree/removeDocs", {paths});
 }
 
+// 阅读标记写入文档自定义属性（IAL），不产生正文事务。
+export function setBlockAttrs(id, attrs) {
+    return post("/api/attr/setBlockAttrs", {id, attrs});
+}
+
+// 批量读取文档的 ial 中指定 custom- 属性。
+// ial 是形如 {custom-read: "1", ...} 的 JSON 串；缺失或解析失败按未标记处理。
+export async function queryReadMarkerRows(ids, attrNames) {
+    const unique = Array.from(new Set((ids || []).filter(Boolean)));
+    if (!unique.length || !attrNames.length) {
+        return [];
+    }
+    const rows = [];
+    for (let index = 0; index < unique.length; index += 200) {
+        const chunk = unique.slice(index, index + 200);
+        const quoted = chunk.map((id) => `'${escapeSql(id)}'`).join(",");
+        try {
+            const result = await readPost("/api/query/sql", {
+                stmt: `SELECT id, ial FROM blocks WHERE id IN (${quoted})`,
+            });
+            if (Array.isArray(result)) {
+                rows.push(...result);
+            }
+        } catch (error) {
+            console.warn("[siyuan-auto-directory] 读取阅读标记失败", error);
+        }
+    }
+    return rows;
+}
+
 export function moveDocsByID(fromIDs, toID) {
     return post("/api/filetree/moveDocsByID", {fromIDs, toID});
 }
