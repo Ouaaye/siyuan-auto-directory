@@ -98,13 +98,14 @@ function renderReadBadges(node, markers) {
     if (!markers.length) {
         return "";
     }
+    // 每个标记都渲染一个胶囊：点亮的常驻显示「已读文案」；
+    // 未点亮的渲染为幽灵胶囊（透明占位），悬停行时浮现「未读/标记文案」供点亮。
+    // 这样「未读」不会强加给所有笔记——不碰它，行上就是干净的。
     return markers.map((marker) => {
         const on = node.readMarkers && node.readMarkers[marker.name];
-        if (!marker.unread) {
-            // 单标记模式：只渲染点亮时的胶囊，未标记不占位。
-            return on ? `<button class="sad-read-badge is-${escapeHtml(marker.color)} is-on" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="read" aria-pressed="true" title="取消「${marker.read}」" aria-label="${marker.read}：${escapeHtml(node.title)}">${escapeHtml(marker.read)}</button>` : "";
-        }
-        return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${on ? "read" : "unread"}" aria-pressed="${on}" title="${on ? `取消「${marker.read}」` : `标记为「${marker.unread}」`}" aria-label="${marker.unread}/${marker.read}：${escapeHtml(node.title)}">${on ? escapeHtml(marker.read) : escapeHtml(marker.unread)}</button>`;
+        const role = on ? "read" : (marker.unread ? "unread" : "none");
+        const label = on ? marker.read : (marker.unread || marker.read);
+        return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : " is-ghost"}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${Boolean(on)}" title="${on ? `取消「${marker.read}」` : (marker.unread ? `标记为「${marker.unread}」` : `标记为「${marker.read}」`)}" aria-label="${label}：${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
     }).join("");
 }
 
@@ -294,10 +295,12 @@ function renderNode(node, depth, state, config) {
     const markers = Array.isArray(state.readMarkers) ? state.readMarkers : [];
     const readDot = markers.length && !node.external ? renderReadDot(node, markers) : "";
     const readBadges = markers.length ? renderReadBadges(node, markers) : "";
-    const anyRead = markers.length && markers.some((marker) => node.readMarkers && node.readMarkers[marker.name]);
+    // 划线淡显只属于「读完了」：第一个（双状态）标记点亮时；单标记如「重点」点亮不划线。
+    const firstMarker = markers[0];
+    const readDone = Boolean(firstMarker && firstMarker.unread && node.readMarkers && node.readMarkers[firstMarker.name]);
 
     return `<div class="siyuan-auto-directory__node" data-sad-node="${escapeHtml(node.id)}" data-sad-depth="${depth}">
-  <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}${anyRead ? " is-read" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
+  <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}${readDone ? " is-read" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
     <label class="siyuan-auto-directory__check" title="选择：${escapeHtml(node.title)}">
       <input type="checkbox" data-sad-select="${escapeHtml(node.id)}" ${selected ? "checked" : ""} aria-label="选择：${escapeHtml(node.title)}">
     </label>

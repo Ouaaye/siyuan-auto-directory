@@ -361,7 +361,7 @@ test("read markers can be absent from config without breaking render", () => {
     assert.doesNotMatch(html, /sad-read-filter/);
 });
 
-test("single-tag markers only show a badge when marked and one filter tab", () => {
+test("single-tag markers use ghost badges and one filter tab", () => {
     const model = tree();
     model.index.get("a").readMarkers = {important: true};
     const state = {expanded: new Set(["a"]), selection: new Set(), page: new Map(), readFilter: "all", readMarkers: [
@@ -369,11 +369,26 @@ test("single-tag markers only show a badge when marked and one filter tab", () =
     ]};
     const config = {maxDepth: 0, defaultExpandedDepth: 4, showChildCount: true, showReferencedDocs: true, readMarkers: state.readMarkers};
     const html = renderPanelHtml(model, state, config);
-    // a 点亮红色「重点」胶囊；a1 未标记时不渲染任何胶囊
+    // a 点亮红色「重点」胶囊（常驻）；a1 未标记时渲染幽灵胶囊（占位，悬停浮现供点亮）
     assert.match(html, /sad-read-badge is-red is-on[^>]*>重点</);
-    assert.match(html, /data-sad-read-id="a1"/); // 状态点仍在
-    assert.doesNotMatch(html, /data-sad-read-id="a1"[^>]*>重点</);
+    assert.match(html, /sad-read-badge is-red is-ghost[^>]*data-sad-read-id="a1"/);
+    // 单标记点亮不加划线（is-read 只属于双状态标记）
+    assert.doesNotMatch(html, /is-read[^>]*data-sad-row="a"/);
     // 工具栏只有 全部 + 重点 两档，没有「未重点」
     assert.match(html, /data-sad-read-filter="read:important"/);
     assert.doesNotMatch(html, /data-sad-read-filter="unread:important"/);
+});
+
+test("ghost badges also apply to two-state markers so untagged rows stay clean", () => {
+    const model = tree();
+    model.index.get("a").readMarkers = {read: true};
+    const state = {expanded: new Set(["a"]), selection: new Set(), page: new Map(), readFilter: "all", readMarkers: [
+        {name: "read", unread: "未读", read: "已读", color: "blue"},
+    ]};
+    const config = {maxDepth: 0, defaultExpandedDepth: 4, showChildCount: true, showReferencedDocs: true, readMarkers: state.readMarkers};
+    const html = renderPanelHtml(model, state, config);
+    // a 已读：蓝色「已读」常驻 + 行划线；a1 未标记：幽灵胶囊（不常驻显示「未读」）
+    assert.match(html, /sad-read-badge is-blue is-on[^>]*>已读</);
+    assert.match(html, /is-read[^>]*data-sad-row="a"/);
+    assert.match(html, /sad-read-badge is-blue is-ghost[^>]*data-sad-read-id="a1"/);
 });

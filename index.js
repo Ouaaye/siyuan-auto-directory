@@ -1576,10 +1576,9 @@ function renderReadBadges(node, markers) {
   }
   return markers.map((marker) => {
     const on = node.readMarkers && node.readMarkers[marker.name];
-    if (!marker.unread) {
-      return on ? `<button class="sad-read-badge is-${escapeHtml(marker.color)} is-on" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="read" aria-pressed="true" title="\u53D6\u6D88\u300C${marker.read}\u300D" aria-label="${marker.read}\uFF1A${escapeHtml(node.title)}">${escapeHtml(marker.read)}</button>` : "";
-    }
-    return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${on ? "read" : "unread"}" aria-pressed="${on}" title="${on ? `\u53D6\u6D88\u300C${marker.read}\u300D` : `\u6807\u8BB0\u4E3A\u300C${marker.unread}\u300D`}" aria-label="${marker.unread}/${marker.read}\uFF1A${escapeHtml(node.title)}">${on ? escapeHtml(marker.read) : escapeHtml(marker.unread)}</button>`;
+    const role = on ? "read" : marker.unread ? "unread" : "none";
+    const label = on ? marker.read : marker.unread || marker.read;
+    return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : " is-ghost"}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${Boolean(on)}" title="${on ? `\u53D6\u6D88\u300C${marker.read}\u300D` : marker.unread ? `\u6807\u8BB0\u4E3A\u300C${marker.unread}\u300D` : `\u6807\u8BB0\u4E3A\u300C${marker.read}\u300D`}" aria-label="${label}\uFF1A${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
   }).join("");
 }
 function markerCounts(tree, markers) {
@@ -1737,9 +1736,10 @@ ${timeDetail}` : ""}`;
   const markers = Array.isArray(state.readMarkers) ? state.readMarkers : [];
   const readDot = markers.length && !node.external ? renderReadDot(node, markers) : "";
   const readBadges = markers.length ? renderReadBadges(node, markers) : "";
-  const anyRead = markers.length && markers.some((marker) => node.readMarkers && node.readMarkers[marker.name]);
+  const firstMarker = markers[0];
+  const readDone = Boolean(firstMarker && firstMarker.unread && node.readMarkers && node.readMarkers[firstMarker.name]);
   return `<div class="siyuan-auto-directory__node" data-sad-node="${escapeHtml(node.id)}" data-sad-depth="${depth}">
-  <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}${anyRead ? " is-read" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
+  <div class="siyuan-auto-directory__row${selected ? " is-selected" : ""}${node.external ? " is-external" : ""}${pinned ? " is-pinned" : ""}${readDone ? " is-read" : ""}" data-sad-row="${escapeHtml(node.id)}" draggable="${draggable}" data-sad-draggable="${draggable}"${draggable ? ` title="${escapeHtml(dragHint)}"` : ""}>
     <label class="siyuan-auto-directory__check" title="\u9009\u62E9\uFF1A${escapeHtml(node.title)}">
       <input type="checkbox" data-sad-select="${escapeHtml(node.id)}" ${selected ? "checked" : ""} aria-label="\u9009\u62E9\uFF1A${escapeHtml(node.title)}">
     </label>

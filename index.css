@@ -1778,12 +1778,37 @@
   text-align: center;
 }
 
-/* 已读行整体淡显，标题划线 */
+/* 双状态已读行淡显划线（仅第一个标记点亮且为双状态时才加 is-read） */
 .siyuan-auto-directory__row.is-read .siyuan-auto-directory__name {
   opacity: .68;
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--sad-muted) 50%, transparent);
   text-decoration-thickness: 1px;
+}
+
+/* 幽灵胶囊：未点亮的单标记占位但不可见，悬停行/聚焦时浮现供点亮 */
+.sad-read-badge.is-ghost {
+  border-color: transparent;
+  background: transparent;
+  color: transparent;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.siyuan-auto-directory__row:hover .sad-read-badge.is-ghost,
+.siyuan-auto-directory__row:focus-within .sad-read-badge.is-ghost {
+  border-color: var(--sad-border);
+  background: transparent;
+  color: var(--sad-muted);
+  opacity: .75;
+  pointer-events: auto;
+}
+
+.sad-read-badge.is-ghost:hover,
+.sad-read-badge.is-ghost:focus-visible {
+  border-color: currentColor;
+  opacity: 1;
+  outline: none;
 }
 
 /* 设置对话框：阅读标记行 */
