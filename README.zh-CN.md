@@ -1,8 +1,8 @@
-[English](https://github.com/chenrongchaogiveme/siyuan-auto-directory/blob/main/README.md) | 中文
+[English](https://github.com/Ouaaye/siyuan-auto-directory/blob/main/README.md) | 中文
 
 # 自动目录
 
-版本 `1.5.0` · 适用思源 `3.8.0+`, 新增阅读标记、工具栏筛选与吸顶.
+版本 `1.5.1` · 适用思源 `3.8.0+`, 新增阅读标记、工具栏筛选与吸顶.
 
 在当前文档上方显示真实子文档和正文引用文档目录。它只是一个阅读辅助浮层，不会修改正文，也不会出现在 Markdown/PDF 导出里。
 
@@ -140,6 +140,10 @@ npm run package
 `npm run package` 会生成集市用的 `package.zip`。
 
 ## 更新日志
+
+### 1.5.1
+
+- 随 GitHub 用户名变更更新仓库地址，相比 1.5.0 无功能改动。
 
 ### 1.5.0
 

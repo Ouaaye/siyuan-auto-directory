@@ -1,6 +1,6 @@
 {
   "name": "siyuan-auto-directory",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "private": true,
   "type": "module",
   "description": "Show a live child-document and referenced-document tree above the current SiYuan document, with per-level pinning and document tags.",
@@ -8,9 +8,9 @@
   "author": "chen",
   "repository": {
     "type": "git",
-    "url": "https://github.com/chenrongchaogiveme/siyuan-auto-directory.git"
+    "url": "https://github.com/Ouaaye/siyuan-auto-directory.git"
   },
-  "homepage": "https://github.com/chenrongchaogiveme/siyuan-auto-directory",
+  "homepage": "https://github.com/Ouaaye/siyuan-auto-directory",
   "keywords": [
     "siyuan",
     "siyuan-plugin",

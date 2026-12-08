@@ -1,8 +1,8 @@
-English | [中文](https://github.com/chenrongchaogiveme/siyuan-auto-directory/blob/main/README.zh-CN.md)
+English | [中文](https://github.com/Ouaaye/siyuan-auto-directory/blob/main/README.zh-CN.md)
 
 # Auto Directory
 
-Version `1.5.0` · Requires SiYuan `3.8.0+`, adds reading markers, a toolbar filter, and a sticky directory toolbar.
+Version `1.5.1` · Requires SiYuan `3.8.0+`, adds reading markers, a toolbar filter, and a sticky directory toolbar.
 
 Show a live directory of real child documents and documents referenced in the body above the current SiYuan document, without writing anything into the document.
 
@@ -122,6 +122,10 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Changelog
 
 Newest version first.
+
+### 1.5.1
+
+- Updates the repository URL for the GitHub username change; no functional changes from 1.5.0.
 
 ### 1.5.0
 
