@@ -4341,23 +4341,22 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
       });
     }
   }
-  // 记录乐观状态（true=已读 / false=未读 / undefined=清除）；SQL 确认后清除。
+  // 记录乐观状态（true=已读 / false=未读 / undefined=清除）。
+  // 清除也必须记录：SQL ial 索引有延迟，若不记，刷新会用滞后的旧值
+  // （如"已读"）覆盖 node.readMarkers，胶囊自己弹回、三态环绑定错乱。
   noteMarkerPending(nodeId, name, state) {
-    if (state === void 0) {
-      const current2 = this.markerPending.get(nodeId);
-      if (current2) {
-        delete current2[name];
-        if (!Object.keys(current2).length) {
-          this.markerPending.delete(nodeId);
-        }
-      }
-      return;
-    }
     const current = this.markerPending.get(nodeId) || {};
-    current[name] = state;
-    this.markerPending.set(nodeId, current);
-    if (!this.markerPendingAt.has(nodeId)) {
+    if (state === void 0) {
+      delete current[name];
+    } else {
+      current[name] = state;
+    }
+    if (Object.keys(current).length) {
+      this.markerPending.set(nodeId, current);
       this.markerPendingAt.set(nodeId, Date.now());
+    } else {
+      this.markerPending.delete(nodeId);
+      this.markerPendingAt.delete(nodeId);
     }
   }
   confirmMarkerPending(tree) {

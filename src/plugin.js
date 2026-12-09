@@ -489,23 +489,24 @@ export class AutoDirectoryPlugin extends Plugin {
         }
     }
 
-    // 记录乐观状态（true=已读 / false=未读 / undefined=清除）；SQL 确认后清除。
+    // 记录乐观状态（true=已读 / false=未读 / undefined=清除）。
+    // 清除也必须记录：SQL ial 索引有延迟，若不记，刷新会用滞后的旧值
+    // （如"已读"）覆盖 node.readMarkers，胶囊自己弹回、三态环绑定错乱。
     noteMarkerPending(nodeId, name, state) {
-        if (state === undefined) {
-            const current = this.markerPending.get(nodeId);
-            if (current) {
-                delete current[name];
-                if (!Object.keys(current).length) {
-                    this.markerPending.delete(nodeId);
-                }
-            }
-            return;
-        }
         const current = this.markerPending.get(nodeId) || {};
-        current[name] = state;
-        this.markerPending.set(nodeId, current);
-        if (!this.markerPendingAt.has(nodeId)) {
+        if (state === undefined) {
+            delete current[name];
+        } else {
+            current[name] = state;
+        }
+        if (Object.keys(current).length) {
+            this.markerPending.set(nodeId, current);
+            // 每次点击都刷新时间戳：确认窗口从最后一次写入起算，
+            // 避免连续点击时用第一次的时间戳提前放行旧状态。
             this.markerPendingAt.set(nodeId, Date.now());
+        } else {
+            this.markerPending.delete(nodeId);
+            this.markerPendingAt.delete(nodeId);
         }
     }
 
@@ -528,7 +529,7 @@ export class AutoDirectoryPlugin extends Plugin {
             }
             const confirmed = Object.entries(pending).every(([name, on]) => {
                 const actual = node.readMarkers ? node.readMarkers[name] : undefined;
-                // 严格相等：false 必须等索引真的出现 "0" 才算确认，
+                // 严格相等（undefined=清除态也要等索引真的消失才确认）：
                 // 不能因为"actual 不是 true"就提前放行。
                 return actual === on;
             });
