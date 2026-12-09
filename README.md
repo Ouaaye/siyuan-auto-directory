@@ -2,7 +2,7 @@ English | [中文](https://github.com/Ouaaye/siyuan-auto-directory/blob/main/REA
 
 # Auto Directory
 
-Version `1.5.1` · Requires SiYuan `3.8.0+`, adds reading markers, a toolbar filter, and a sticky directory toolbar.
+Version `1.6.0` · Requires SiYuan `3.8.0+`, adds reading markers, a toolbar filter, and a sticky directory toolbar.
 
 Show a live directory of real child documents and documents referenced in the body above the current SiYuan document, without writing anything into the document.
 
@@ -30,6 +30,7 @@ The plugin renders in the normal DOM above `.protyle-content`. It looks like it 
 - Quick directory: press `Ctrl+Alt+D` (or the search icon in the top bar) to open a floating workspace-wide tree in SiYuan sidebar order. It auto-expands and highlights the current document; search spans all notebooks and shows breadcrumbs for duplicates. Click a notebook name to open its root document; the twisty only expands/collapses. Use ↑↓ to move, ←→ to collapse/expand, Enter to open, Esc to close. Rebind it in SiYuan Settings → Shortcuts by searching for “Quick Directory”.
 - Pin a document to the top of its current level with the pin button next to the title; pinned rows stay above newly added siblings and can be unpinned.
 - Show each document's #tags: a single tag stays on the right side of the row, while multiple tags wrap below the title on the left.
+- Custom reading-marker colors: each marker row in settings has a color picker (any `#rrggbb`); lit badges and toolbar filter counts follow the chosen color, with a ↺ button to restore the row's default.
 - Shows the last-updated time on each row. Created time is available in the title tooltip by default and can be shown permanently in settings.
 - Shows up to two referenced-document paths per note by default; click `+N` to expand the rest. Paths open the target document directly. Referenced documents also show a "referenced by" line naming their sources, including notes from other notebooks. References whose target already appears below as a child are omitted automatically.
 - Directory rows show only real document structure, with no "referenced"/"external" badges; genuine outside references appear only in the inline "references" line.
@@ -103,6 +104,7 @@ Open settings from the list icon on the right side of the top bar:
 - Show created time (when off, it remains in the title tooltip)
 - Show document tags (single tags on the right; multiple tags wrap below the title)
 - Show documents referenced in the body (when off, only real child documents are shown)
+- Reading markers: up to five markers (custom attribute name, unread/read labels, and a color). Fill both labels for a three-state marker (Unread/Read/Clear), or one label for a single tag (on/off). Colors are chosen with the row's color picker; click ↺ to restore the row's default. Markers are written to document custom attributes (`custom-<name>`), never into content, and sync across devices
 - Show heading outline (right-side H1–H6 outline; hides SiYuan's native reading scrollbar while enabled and restores it when disabled)
 - Confirm before moving (when off, drag-and-drop moves run immediately; you can also disable the prompt in the first move dialog)
 - Quick directory shortcut: default `Ctrl+Alt+D`, managed by SiYuan; change it in SiYuan Settings → Shortcuts by searching for “Quick Directory”
@@ -122,6 +124,12 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Changelog
 
 Newest version first.
+
+### 1.6.0
+
+- Added: custom badge colors for reading markers. Each marker row in settings now has a color picker (any `#rrggbb`); lit badges and toolbar filter counts follow the chosen color. Click the ↺ button next to it to restore the row's default (rotated by row order). Fully backward compatible.
+- Fixed: rapid clicking through the three-state ring (Unread → Read → Clear) desynced the ring and made markers appear to vanish. The clear state was not kept in the optimistic cache, so background refreshes overwrote the display with stale SQL ial values during the index delay. Clears are now cached too, and the confirmation window restarts on every click. Verified end-to-end against a real kernel.
+- Fixed: all reading markers disappeared after restarting SiYuan. The ial field returned by SiYuan SQL is kramdown-formatted (not JSON), so parsing failed and markers read as empty. It is now parsed correctly; the data itself was never lost.
 
 ### 1.5.1
 
