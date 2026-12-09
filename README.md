@@ -127,9 +127,9 @@ Newest version first.
 
 ### 1.6.0
 
-- Added: custom badge colors for reading markers. Each marker row in settings now has a color picker (any `#rrggbb`); lit badges and toolbar filter counts follow the chosen color. Click the ↺ button next to it to restore the row's default (rotated by row order). Fully backward compatible.
-- Fixed: rapid clicking through the three-state ring (Unread → Read → Clear) desynced the ring and made markers appear to vanish. The clear state was not kept in the optimistic cache, so background refreshes overwrote the display with stale SQL ial values during the index delay. Clears are now cached too, and the confirmation window restarts on every click. Verified end-to-end against a real kernel.
-- Fixed: all reading markers disappeared after restarting SiYuan. The ial field returned by SiYuan SQL is kramdown-formatted (not JSON), so parsing failed and markers read as empty. It is now parsed correctly; the data itself was never lost.
+- Added: custom badge colors (color picker, filter counts follow, ↺ restore default, backward compatible).
+Fixed: rapid clicking through the three-state ring desynced it and made markers appear to vanish (clears now kept in the optimistic cache + confirmation window restarts on every click; verified end-to-end against a real kernel).
+Fixed: all reading markers disappeared after restarting SiYuan (SQL ial is kramdown, not JSON — parsing failed; the data itself was never lost).
 
 ### 1.5.1
 
