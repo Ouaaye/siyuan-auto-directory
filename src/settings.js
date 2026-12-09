@@ -175,18 +175,19 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
     const hexToValue = (value) => (/^#[0-9a-fA-F]{6}$/.test(value || "") ? value.toLowerCase() : "blue");
     const sanitizeMarkerName = (value) => String(value || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
     let markers = Array.isArray(config.readMarkers) ? config.readMarkers.map((marker) => ({...marker})) : [];
-    const markerRowHtml = (marker) => `<div class="sad-settings__marker-row" data-sad-marker-row>
+    const markerRowHtml = (marker, index) => `<div class="sad-settings__marker-row" data-sad-marker-row>
     <input class="b3-text-field" data-sad-marker-name placeholder="属性名如 read" value="${marker.name || ""}" spellcheck="false" style="width:110px">
     <input class="b3-text-field" data-sad-marker-unread placeholder="未读(可空)" value="${marker.unread || ""}" style="width:70px">
     <input class="b3-text-field" data-sad-marker-read placeholder="已读" value="${marker.read || ""}" style="width:70px">
     <input type="color" class="sad-settings__marker-color" data-sad-marker-color value="${colorToHex(marker.color)}" title="胶囊颜色">
+    <button type="button" class="b3-button b3-button--cancel sad-settings__marker-reset" data-sad-marker-reset title="恢复默认颜色（按行序轮换）" style="height:24px;padding:0 8px">↺</button>
     <button type="button" class="b3-button b3-button--cancel" data-sad-marker-remove title="删除此标记" style="height:24px;padding:0 8px">✕</button>
   </div>`;
     const renderMarkerRows = () => {
         if (!markerRows) {
             return;
         }
-        markerRows.innerHTML = markers.map(markerRowHtml).join("");
+        markerRows.innerHTML = markers.map((marker, index) => markerRowHtml(marker, index)).join("");
     };
     const collectMarkers = () => {
         if (!markerRows) {
@@ -203,6 +204,20 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
     if (markerRows) {
         renderMarkerRows();
         markerRows.addEventListener("click", (event) => {
+            const reset = event.target && event.target.closest && event.target.closest("[data-sad-marker-reset]");
+            if (reset) {
+                const row = reset.closest("[data-sad-marker-row]");
+                const rows = Array.from(markerRows.querySelectorAll("[data-sad-marker-row]"));
+                const index = rows.indexOf(row);
+                if (row && index >= 0) {
+                    // 恢复默认：清除为按行序轮换的预设色（保存时空缺即取轮换色）。
+                    const colorInput = row.querySelector("[data-sad-marker-color]");
+                    if (colorInput) {
+                        colorInput.value = PRESET_HEX[markerColors[index % markerColors.length]];
+                    }
+                }
+                return;
+            }
             const remove = event.target && event.target.closest && event.target.closest("[data-sad-marker-remove]");
             if (!remove) {
                 return;
