@@ -3321,6 +3321,7 @@ var OutlinePanel = class {
     this.collapsed = false;
     this.expanded = false;
     this.lockUntil = 0;
+    this.followingSelection = false;
     this.selectionHoldUntil = 0;
     this.edgeTimer = 0;
     this.frame = 0;
@@ -3341,7 +3342,8 @@ var OutlinePanel = class {
       this.build();
       this.bind();
       this.applyConfig();
-      this.updateCurrent(true);
+      this.followingSelection = Boolean(editorElement(protyle)?.contains(document.activeElement));
+      this.updateCurrent();
       this.updateExpandAvailability();
     } catch (error) {
       this.destroy();
@@ -3438,8 +3440,11 @@ var OutlinePanel = class {
     }
   }
   update(context, headings) {
-    if (context && text(context.id) && text(context.id) !== text(this.context && this.context.id)) {
+    const documentChanged = context && text(context.id) && text(context.id) !== text(this.context && this.context.id);
+    if (documentChanged) {
       this.cancelEdgeScroll();
+      this.clearSelectionFollow();
+      this.lockUntil = 0;
       this.context = context;
       this.element.setAttribute("data-sad-outline", text(context.id));
       this.currentId = "";
@@ -3448,18 +3453,25 @@ var OutlinePanel = class {
       }
     }
     const next = outlineSignature(headings);
-    if (next !== this.signature) {
+    const headingsChanged = next !== this.signature;
+    if (headingsChanged) {
+      const previousId = this.currentId;
       this.signature = next;
       this.headings = headings;
       this.currentId = "";
       if (this.list) {
         this.list.innerHTML = this.renderRows();
       }
-      this.updateCurrent(true);
+      if (headings.some((heading) => heading.id === previousId)) {
+        this.setCurrent(previousId);
+      }
     }
     this.attachScroll();
     this.applyConfig();
     this.updateExpandAvailability();
+    if (documentChanged || headingsChanged || this.followingSelection) {
+      this.updateCurrent();
+    }
   }
   applyConfig() {
     const config = this.plugin && this.plugin.config || {};
@@ -3493,15 +3505,20 @@ var OutlinePanel = class {
     }
     return editor.querySelector(`[data-node-id="${cssEscape(id)}"]`);
   }
-  updateCurrent(force = false) {
+  updateCurrent() {
     if (this.destroyed || this.collapsed || !this.followEnabled()) {
       return;
     }
-    if (!force && Date.now() < this.lockUntil) {
+    if (Date.now() < this.lockUntil || this.edgeTimer) {
       return;
     }
-    if (!force && Date.now() < this.selectionHoldUntil) {
-      return;
+    if (this.followingSelection) {
+      const block = this.selectionBlock();
+      const id2 = block && this.headingAtBlock(block);
+      if (id2) {
+        this.setCurrent(id2);
+        return;
+      }
     }
     const container = this.scrollContainer();
     if (!container || typeof container.getBoundingClientRect !== "function") {
@@ -3575,6 +3592,7 @@ var OutlinePanel = class {
       return;
     }
     this.cancelEdgeScroll();
+    this.clearSelectionFollow();
     this.lockUntil = Date.now() + 600;
     this.setCurrent(target);
     const protyle = this.protyle;
@@ -3636,8 +3654,7 @@ var OutlinePanel = class {
   }
   scrollToEdge(edge) {
     this.cancelEdgeScroll();
-    clearTimeout(this.selectionTimer);
-    this.selectionTimer = 0;
+    this.clearSelectionFollow();
     this.lockUntil = 0;
     this.attachScroll();
     const container = this.scrollElement;
@@ -3696,7 +3713,7 @@ var OutlinePanel = class {
     this.updateReserve();
     this.updateExpandAvailability();
     if (!this.collapsed) {
-      this.updateCurrent(true);
+      this.updateCurrent();
     }
   }
   setExpanded(expanded) {
@@ -3775,15 +3792,16 @@ var OutlinePanel = class {
     }
     this.frame = requestAnimationFrame(() => {
       this.frame = 0;
+      if (Date.now() < Math.max(this.lockUntil, this.selectionHoldUntil) || this.edgeTimer) {
+        return;
+      }
+      this.followingSelection = false;
       this.updateCurrent();
     });
   }
   onSelectionChange() {
-    if (this.destroyed || this.collapsed || !this.followEnabled()) {
+    if (this.destroyed || this.collapsed || this.selectionTimer || !this.followEnabled()) {
       return;
-    }
-    if (this.selectionTimer) {
-      clearTimeout(this.selectionTimer);
     }
     this.selectionTimer = setTimeout(() => {
       this.selectionTimer = 0;
@@ -3794,35 +3812,34 @@ var OutlinePanel = class {
     if (this.destroyed || this.collapsed || !this.followEnabled()) {
       return;
     }
-    if (Date.now() < this.lockUntil || this.edgeTimer || this.highlightAtBottom(this.scrollContainer())) {
+    if (Date.now() < this.lockUntil || this.edgeTimer) {
       return;
     }
-    const selection = window.getSelection && window.getSelection();
-    if (!selection || !selection.anchorNode) {
-      return;
-    }
-    const editor = editorElement(this.protyle);
-    if (!editor || !editor.contains(selection.anchorNode)) {
-      return;
-    }
-    const block = this.blockElement(selection.anchorNode);
+    const block = this.selectionBlock();
     if (!block) {
       return;
     }
-    const selfId = text(block.getAttribute("data-node-id"));
-    if (selfId && this.headings.some((heading) => heading.id === selfId)) {
-      this.holdForSelection();
-      this.setCurrent(selfId);
-      return;
-    }
-    const id = this.headingBefore(block);
+    this.followingSelection = true;
+    this.selectionHoldUntil = Date.now() + SELECTION_HOLD;
+    const id = this.headingAtBlock(block);
     if (id) {
-      this.holdForSelection();
       this.setCurrent(id);
     }
   }
-  holdForSelection() {
-    this.selectionHoldUntil = Date.now() + SELECTION_HOLD;
+  selectionBlock() {
+    const selection = window.getSelection && window.getSelection();
+    const editor = editorElement(this.protyle);
+    return selection?.anchorNode && editor?.contains(selection.anchorNode) ? this.blockElement(selection.anchorNode) : null;
+  }
+  headingAtBlock(block) {
+    const selfId = text(block.getAttribute("data-node-id"));
+    return this.headings.some((heading) => heading.id === selfId) ? selfId : this.headingBefore(block);
+  }
+  clearSelectionFollow() {
+    clearTimeout(this.selectionTimer);
+    this.selectionTimer = 0;
+    this.followingSelection = false;
+    this.selectionHoldUntil = 0;
   }
   blockElement(node) {
     const element = node && node.nodeType === 1 ? node : node && node.parentElement;

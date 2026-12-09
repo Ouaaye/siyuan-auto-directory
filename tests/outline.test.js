@@ -13,6 +13,82 @@ import {
     OutlinePanel,
 } from "../src/outline.js";
 
+test("refreshing the outline keeps the heading at the caret even near the document end", (t) => {
+    const anchor = {nodeType: 1};
+    const caretHeading = {
+        compareDocumentPosition: () => 4,
+        getBoundingClientRect: () => ({top: 700}),
+    };
+    const firstHeading = {
+        compareDocumentPosition: () => 4,
+        getBoundingClientRect: () => ({top: -20}),
+    };
+    const editor = {
+        contains: (node) => node === anchor,
+        querySelector(selector) {
+            return {
+                '[data-node-id="first"]': firstHeading,
+                '[data-node-id="caret"]': caretHeading,
+            }[selector] || null;
+        },
+    };
+    anchor.closest = () => ({getAttribute: () => "body"});
+    t.mock.method(Date, "now", () => 3000);
+    const previousWindow = globalThis.window;
+    const previousNode = globalThis.Node;
+    const previousFrame = globalThis.requestAnimationFrame;
+    globalThis.window = {getSelection: () => ({anchorNode: anchor})};
+    globalThis.Node = {DOCUMENT_POSITION_FOLLOWING: 4, DOCUMENT_POSITION_CONTAINED_BY: 16};
+    let scrollFrame;
+    globalThis.requestAnimationFrame = (callback) => {
+        scrollFrame = callback;
+        return 1;
+    };
+    t.after(() => {
+        globalThis.window = previousWindow;
+        globalThis.Node = previousNode;
+        globalThis.requestAnimationFrame = previousFrame;
+    });
+
+    const container = {
+        scrollTop: 300,
+        scrollHeight: 2000,
+        clientHeight: 800,
+        getBoundingClientRect: () => ({top: 0, height: 800}),
+    };
+    const context = {id: "doc"};
+    const headings = buildOutline([{id: "first", content: "开头"}, {id: "caret", content: "新增标题"}]);
+    const panel = Object.assign(Object.create(OutlinePanel.prototype), {
+        context,
+        protyle: {wysiwyg: {element: editor}},
+        headings: headings.slice(0, 1),
+        signature: outlineSignature(headings.slice(0, 1)),
+        lockUntil: 0,
+        list: {},
+        scrollContainer: () => container,
+        attachScroll() {},
+        applyConfig() {},
+        updateExpandAvailability() {},
+        setCurrent(id) { this.currentId = id; },
+    });
+
+    panel.updateFromSelection();
+    panel.update(context, headings);
+    assert.equal(panel.currentId, "caret", "the outline refresh can now resolve the caret's heading");
+
+    container.scrollTop = 1200;
+    panel.update(context, [...headings, {id: "last", title: "末尾", level: 1}]);
+    assert.equal(panel.currentId, "caret", "a refresh at the scroll limit still follows the caret");
+
+    panel.selectionHoldUntil = 0;
+    panel.onScroll();
+    scrollFrame();
+    assert.equal(panel.currentId, "last", "scrolling to the bottom follows the last heading");
+
+    panel.updateFromSelection();
+    assert.equal(panel.currentId, "caret", "moving the caret at the scroll limit follows its heading");
+});
+
 test("repeat bottom clicks keep the document at its end and select the last heading", () => {
     const container = {scrollTop: 0, scrollHeight: 900, clientHeight: 500};
     const panel = Object.create(OutlinePanel.prototype);

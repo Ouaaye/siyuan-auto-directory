@@ -2,9 +2,9 @@ English | [中文](https://github.com/Ouaaye/siyuan-auto-directory/blob/main/REA
 
 # Auto Directory
 
-Version `1.6.0` · Requires SiYuan `3.8.0+`, adds reading markers, a toolbar filter, and a sticky directory toolbar.
+Version `1.6.1` · Requires SiYuan `3.8.0+`
 
-Show a live directory of real child documents and documents referenced in the body above the current SiYuan document, without writing anything into the document.
+Auto Directory is a SiYuan plugin. Open a note to browse its child documents and references above the document body. To find another note, press `Ctrl+Alt+D` to open Quick Directory for the entire workspace. When reading a long document, enable the right-side outline to jump between H1–H6 headings.
 
 ## About this plugin
 
@@ -44,7 +44,7 @@ The plugin renders in the normal DOM above `.protyle-content`. It looks like it 
 - Optional default expansion; large directories can start collapsed.
 - Refreshes automatically after child documents are added, deleted, renamed, moved, or references change.
 - Detects directory blocks created by older versions, hides them, and offers cleanup in the panel.
-- Right-side heading outline: shows the current document's H1–H6 headings in a reserved right gutter, with level-scaled bars and a bold current heading. It follows reading scroll and cursor movement, jumps on click, has top/bottom buttons, and collapses to a side handle. When the outline overflows, an expand-all button shows every heading at once and the panel re-centers around the longer list. While enabled it hides SiYuan's native reading scrollbar and restores it when disabled.
+- **Right-side heading outline** shows the current document's H1–H6 headings. As you scroll, it follows your reading position. When you move the cursor, it highlights the section the cursor is in. Click a heading to jump to it, or use the up and down arrows to go to the start or end of the document. You can expand the outline to show all headings or collapse it to a side handle. Enabling the outline hides SiYuan's native reading scrollbar, which returns when the outline is disabled.
 
 ## Related plugin
 
@@ -124,6 +124,11 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Changelog
 
 Newest version first.
+
+### 1.6.1
+
+- Fixed an issue where the right-side outline could highlight the wrong heading. When the outline refreshes while you are editing, it continues to follow the section the cursor is in.
+- After scrolling to the end of the document, moving the cursor into an earlier section now highlights that section. Clicking **Go to bottom** still highlights the last heading.
 
 ### 1.6.0
 
