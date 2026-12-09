@@ -10,7 +10,17 @@ export function clampInt(value, min, max, fallback) {
 
 // 阅读标记：每项 = 属性名(custom- 前缀) + 未读/已读文案 + 颜色。
 // 已读文案留空 = 单标记模式（只有「打了/没打」两种状态，如「重点」）。
+// 颜色可以是预设名（blue/purple/red/green/orange），也可以是任意 #rrggbb。
 const MARKER_COLORS = ["blue", "purple", "red", "green", "orange"];
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+export function normalizeMarkerColor(value, fallback) {
+    const raw = String(value == null ? "" : value).trim().toLowerCase();
+    if (MARKER_COLORS.includes(raw) || HEX_COLOR.test(raw)) {
+        return raw;
+    }
+    return fallback;
+}
 
 export function normalizeReadMarkers(input) {
     const list = Array.isArray(input) ? input : [];
@@ -23,7 +33,7 @@ export function normalizeReadMarkers(input) {
             return;
         }
         seen.add(name);
-        const color = MARKER_COLORS.includes(raw.color) ? raw.color : MARKER_COLORS[markers.length % MARKER_COLORS.length];
+        const color = normalizeMarkerColor(raw.color, MARKER_COLORS[markers.length % MARKER_COLORS.length]);
         const unread = String(raw.unread == null ? "" : raw.unread).trim().slice(0, 12);
         const read = String(raw.read == null ? "" : raw.read).trim().slice(0, 12);
         if (unread && read) {

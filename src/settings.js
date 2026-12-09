@@ -169,35 +169,24 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
     // 阅读标记编辑：行内改属性名/文案，可增删；颜色按顺序自动轮换。
     const markerRows = dialog.element.querySelector("[data-sad-marker-rows]");
     const markerColors = ["blue", "purple", "red", "green", "orange"];
+    const PRESET_HEX = {blue: "#5b9cf6", purple: "#b07de8", red: "#e8635a", green: "#4caf7d", orange: "#e8a13c"};
+    // 颜色值 → 取色器显示值（预设名转 hex，其余原样返回）。
+    const colorToHex = (value) => PRESET_HEX[value] || (/^#[0-9a-fA-F]{6}$/.test(value || "") ? value : PRESET_HEX.blue);
+    const hexToValue = (value) => (/^#[0-9a-fA-F]{6}$/.test(value || "") ? value.toLowerCase() : "blue");
     const sanitizeMarkerName = (value) => String(value || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
     let markers = Array.isArray(config.readMarkers) ? config.readMarkers.map((marker) => ({...marker})) : [];
     const markerRowHtml = (marker) => `<div class="sad-settings__marker-row" data-sad-marker-row>
     <input class="b3-text-field" data-sad-marker-name placeholder="属性名如 read" value="${marker.name || ""}" spellcheck="false" style="width:110px">
     <input class="b3-text-field" data-sad-marker-unread placeholder="未读(可空)" value="${marker.unread || ""}" style="width:70px">
     <input class="b3-text-field" data-sad-marker-read placeholder="已读" value="${marker.read || ""}" style="width:70px">
-    <span class="sad-settings__marker-color" data-sad-marker-color style="width:12px;height:12px;border-radius:50%;display:inline-block;flex:0 0 auto"></span>
+    <input type="color" class="sad-settings__marker-color" data-sad-marker-color value="${colorToHex(marker.color)}" title="胶囊颜色">
     <button type="button" class="b3-button b3-button--cancel" data-sad-marker-remove title="删除此标记" style="height:24px;padding:0 8px">✕</button>
   </div>`;
-    const syncMarkerColors = () => {
-        if (!markerRows) {
-            return;
-        }
-        Array.from(markerRows.querySelectorAll("[data-sad-marker-row]")).forEach((row, index) => {
-            const color = markerColors[index % markerColors.length];
-            row.setAttribute("data-color", color);
-            const dot = row.querySelector("[data-sad-marker-color]");
-            if (dot) {
-                const palette = {blue: "var(--b3-theme-primary, #5b9cf6)", purple: "#b07de8", red: "#e8635a", green: "#4caf7d", orange: "#e8a13c"};
-                dot.style.background = palette[color] || color;
-            }
-        });
-    };
     const renderMarkerRows = () => {
         if (!markerRows) {
             return;
         }
         markerRows.innerHTML = markers.map(markerRowHtml).join("");
-        syncMarkerColors();
     };
     const collectMarkers = () => {
         if (!markerRows) {
@@ -208,12 +197,11 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
             name: sanitizeMarkerName(row.querySelector("[data-sad-marker-name]") && row.querySelector("[data-sad-marker-name]").value),
             unread: String((row.querySelector("[data-sad-marker-unread]") || {}).value || "").trim().slice(0, 12),
             read: String((row.querySelector("[data-sad-marker-read]") || {}).value || "").trim().slice(0, 12),
-            color: markerColors[index % markerColors.length],
+            color: hexToValue((row.querySelector("[data-sad-marker-color]") || {}).value),
         }));
     };
     if (markerRows) {
         renderMarkerRows();
-        markerRows.addEventListener("input", syncMarkerColors);
         markerRows.addEventListener("click", (event) => {
             const remove = event.target && event.target.closest && event.target.closest("[data-sad-marker-remove]");
             if (!remove) {
@@ -222,7 +210,6 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
             const row = remove.closest("[data-sad-marker-row]");
             if (row) {
                 row.remove();
-                syncMarkerColors();
             }
         });
         const addButton = dialog.element.querySelector("[data-sad-marker-add]");
@@ -233,7 +220,7 @@ export function openSettingsDialog(config, saveConfig, reloadPanels) {
                     return;
                 }
                 markers = collectMarkers();
-                markers.push({name: "", unread: "", read: ""});
+                markers.push({name: "", unread: "", read: "", color: markerColors[markers.length % markerColors.length]});
                 renderMarkerRows();
             });
         }

@@ -95,6 +95,24 @@ test("normalizeReadMarkers supports single-tag markers via empty read label", ()
     ]);
 });
 
+test("normalizeReadMarkers accepts preset names and hex colors, rejects others", () => {
+    const config = normalizeConfig({
+        readMarkers: [
+            {name: "a", color: "#FF5733"},
+            {name: "b", color: "green"},
+            {name: "c", color: "not-a-color"},
+            {name: "d", color: "#12345"}, // 5 位 hex 无效
+            {name: "e"}, // 缺省 = 按顺序轮换预设
+        ],
+    });
+    assert.equal(config.readMarkers[0].color, "#ff5733");
+    assert.equal(config.readMarkers[1].color, "green");
+    // 无效颜色回退到按顺序的预设轮换（c/d/e 依次是 red/green/orange）
+    assert.equal(config.readMarkers[2].color, "red");
+    assert.equal(config.readMarkers[3].color, "green");
+    assert.equal(config.readMarkers[4].color, "orange");
+});
+
 test("normalizeConfig enables move confirmation when the value is missing", () => {
     assert.equal(normalizeConfig({}).confirmMove, true);
     assert.equal(normalizeConfig({confirmMove: null}).confirmMove, true);

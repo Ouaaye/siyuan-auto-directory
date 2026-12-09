@@ -85,6 +85,15 @@ const PIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="curren
 // 未标记（幽灵）→ 未读（橙色常驻）→ 已读（本色常驻）→ 未标记。
 // 单标记（未填未读文案）保持两态：未标记（幽灵）→ 已标记（常驻）。
 
+function markerColorStyle(color) {
+    // 预设色走 CSS 类；自定义 #rrggbb 通过内联变量传入，避免为每个颜色生成类。
+    return /^#[0-9a-fA-F]{6}$/.test(color || "") ? ` style="--sad-marker-color:${escapeHtml(color)}"` : "";
+}
+
+function markerColorClass(color) {
+    return /^#[0-9a-fA-F]{6}$/.test(color || "") ? "is-custom" : `is-${escapeHtml(color)}`;
+}
+
 function renderReadBadges(node, markers) {
     if (!markers.length) {
         return "";
@@ -101,7 +110,8 @@ function renderReadBadges(node, markers) {
             : (isUnread
                 ? `标为「${marker.read}」`
                 : (marker.unread ? `标记为「${marker.unread}」` : `标记为「${marker.read}」`));
-        return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}${isUnread ? " is-unread" : ""}${ghost ? " is-ghost" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${on ? "true" : "false"}" title="${title}" aria-label="${label}：${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
+        const style = markerColorStyle(marker.color);
+        return `<button class="sad-read-badge ${markerColorClass(marker.color)}${on ? " is-on" : ""}${isUnread ? " is-unread" : ""}${ghost ? " is-ghost" : ""}"${style} type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${on ? "true" : "false"}" title="${title}" aria-label="${label}：${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
     }).join("");
 }
 
@@ -161,16 +171,18 @@ function renderReadFilter(tree, state, markers) {
     }
     const counts = markerCounts(tree, markers);
     const current = state.readFilter || "all";
-    const button = (value, label, count, extraClass = "") => `<button class="sad-read-filter__option${current === value ? " is-active" : ""}${extraClass}" type="button" data-sad-read-filter="${escapeHtml(value)}">${escapeHtml(label)}${count > 0 ? ` <span class="sad-read-filter__count">${count}</span>` : ""}</button>`;
+    const button = (value, label, count, extraClass = "", style = "") => `<button class="sad-read-filter__option${current === value ? " is-active" : ""}${extraClass}"${style} type="button" data-sad-read-filter="${escapeHtml(value)}">${escapeHtml(label)}${count > 0 ? ` <span class="sad-read-filter__count">${count}</span>` : ""}</button>`;
     const options = [button("all", "全部", 0)];
     markers.forEach((marker) => {
         const item = counts[marker.name];
+        const colorClass = ` ${markerColorClass(marker.color)}`;
+        const colorStyle = markerColorStyle(marker.color);
         if (!marker.unread) {
             // 单标记：只有「已标记 N」一档，没有反向筛选。
-            options.push(button(`read:${marker.name}`, marker.read, item.read, ` is-color-${marker.color}`));
+            options.push(button(`read:${marker.name}`, marker.read, item.read, colorClass, colorStyle));
             return;
         }
-        options.push(button(`unread:${marker.name}`, marker.unread, item.unread, ` is-color-${marker.color}`));
+        options.push(button(`unread:${marker.name}`, marker.unread, item.unread, colorClass, colorStyle));
         options.push(button(`read:${marker.name}`, marker.read, item.read));
     });
     return `<span class="sad-read-filter" role="group" aria-label="阅读标记筛选">${options.join("")}</span>`;

@@ -65,6 +65,13 @@ function clampInt(value, min, max, fallback) {
   }
   return Math.max(min, Math.min(max, Math.round(number)));
 }
+function normalizeMarkerColor(value, fallback) {
+  const raw = String(value == null ? "" : value).trim().toLowerCase();
+  if (MARKER_COLORS.includes(raw) || HEX_COLOR.test(raw)) {
+    return raw;
+  }
+  return fallback;
+}
 function normalizeReadMarkers(input) {
   const list = Array.isArray(input) ? input : [];
   const seen = /* @__PURE__ */ new Set();
@@ -76,7 +83,7 @@ function normalizeReadMarkers(input) {
       return;
     }
     seen.add(name);
-    const color = MARKER_COLORS.includes(raw.color) ? raw.color : MARKER_COLORS[markers.length % MARKER_COLORS.length];
+    const color = normalizeMarkerColor(raw.color, MARKER_COLORS[markers.length % MARKER_COLORS.length]);
     const unread = String(raw.unread == null ? "" : raw.unread).trim().slice(0, 12);
     const read = String(raw.read == null ? "" : raw.read).trim().slice(0, 12);
     if (unread && read) {
@@ -111,11 +118,12 @@ function normalizeConfig(input) {
     readMarkers: normalizeReadMarkers(source.readMarkers)
   };
 }
-var MARKER_COLORS;
+var MARKER_COLORS, HEX_COLOR;
 var init_config = __esm({
   "src/config.js"() {
     init_constants();
     MARKER_COLORS = ["blue", "purple", "red", "green", "orange"];
+    HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
   }
 });
 
@@ -291,35 +299,23 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
   const outlineGroup = dialog.element.querySelector("[data-sad-outline-group]");
   const markerRows = dialog.element.querySelector("[data-sad-marker-rows]");
   const markerColors = ["blue", "purple", "red", "green", "orange"];
+  const PRESET_HEX = { blue: "#5b9cf6", purple: "#b07de8", red: "#e8635a", green: "#4caf7d", orange: "#e8a13c" };
+  const colorToHex = (value) => PRESET_HEX[value] || (/^#[0-9a-fA-F]{6}$/.test(value || "") ? value : PRESET_HEX.blue);
+  const hexToValue = (value) => /^#[0-9a-fA-F]{6}$/.test(value || "") ? value.toLowerCase() : "blue";
   const sanitizeMarkerName = (value) => String(value || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32);
   let markers = Array.isArray(config.readMarkers) ? config.readMarkers.map((marker) => ({ ...marker })) : [];
   const markerRowHtml = (marker) => `<div class="sad-settings__marker-row" data-sad-marker-row>
     <input class="b3-text-field" data-sad-marker-name placeholder="\u5C5E\u6027\u540D\u5982 read" value="${marker.name || ""}" spellcheck="false" style="width:110px">
     <input class="b3-text-field" data-sad-marker-unread placeholder="\u672A\u8BFB(\u53EF\u7A7A)" value="${marker.unread || ""}" style="width:70px">
     <input class="b3-text-field" data-sad-marker-read placeholder="\u5DF2\u8BFB" value="${marker.read || ""}" style="width:70px">
-    <span class="sad-settings__marker-color" data-sad-marker-color style="width:12px;height:12px;border-radius:50%;display:inline-block;flex:0 0 auto"></span>
+    <input type="color" class="sad-settings__marker-color" data-sad-marker-color value="${colorToHex(marker.color)}" title="\u80F6\u56CA\u989C\u8272">
     <button type="button" class="b3-button b3-button--cancel" data-sad-marker-remove title="\u5220\u9664\u6B64\u6807\u8BB0" style="height:24px;padding:0 8px">\u2715</button>
   </div>`;
-  const syncMarkerColors = () => {
-    if (!markerRows) {
-      return;
-    }
-    Array.from(markerRows.querySelectorAll("[data-sad-marker-row]")).forEach((row, index) => {
-      const color = markerColors[index % markerColors.length];
-      row.setAttribute("data-color", color);
-      const dot = row.querySelector("[data-sad-marker-color]");
-      if (dot) {
-        const palette = { blue: "var(--b3-theme-primary, #5b9cf6)", purple: "#b07de8", red: "#e8635a", green: "#4caf7d", orange: "#e8a13c" };
-        dot.style.background = palette[color] || color;
-      }
-    });
-  };
   const renderMarkerRows = () => {
     if (!markerRows) {
       return;
     }
     markerRows.innerHTML = markers.map(markerRowHtml).join("");
-    syncMarkerColors();
   };
   const collectMarkers = () => {
     if (!markerRows) {
@@ -330,12 +326,11 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
       name: sanitizeMarkerName(row.querySelector("[data-sad-marker-name]") && row.querySelector("[data-sad-marker-name]").value),
       unread: String((row.querySelector("[data-sad-marker-unread]") || {}).value || "").trim().slice(0, 12),
       read: String((row.querySelector("[data-sad-marker-read]") || {}).value || "").trim().slice(0, 12),
-      color: markerColors[index % markerColors.length]
+      color: hexToValue((row.querySelector("[data-sad-marker-color]") || {}).value)
     }));
   };
   if (markerRows) {
     renderMarkerRows();
-    markerRows.addEventListener("input", syncMarkerColors);
     markerRows.addEventListener("click", (event) => {
       const remove = event.target && event.target.closest && event.target.closest("[data-sad-marker-remove]");
       if (!remove) {
@@ -344,7 +339,6 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
       const row = remove.closest("[data-sad-marker-row]");
       if (row) {
         row.remove();
-        syncMarkerColors();
       }
     });
     const addButton = dialog.element.querySelector("[data-sad-marker-add]");
@@ -355,7 +349,7 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
           return;
         }
         markers = collectMarkers();
-        markers.push({ name: "", unread: "", read: "" });
+        markers.push({ name: "", unread: "", read: "", color: markerColors[markers.length % markerColors.length] });
         renderMarkerRows();
       });
     }
@@ -1579,6 +1573,12 @@ function renderTags(tags, config, variant = "inline") {
   return `<span class="${classes}" title="\u6807\u7B7E\uFF1A${escapeHtml(title)}">${visible.map((tag) => `<span class="siyuan-auto-directory__tag">#${escapeHtml(tag)}</span>`).join("")}${hidden > 0 ? `<span class="siyuan-auto-directory__tag siyuan-auto-directory__tag--more" title="\u8FD8\u6709 ${hidden} \u4E2A\u6807\u7B7E">+${hidden}</span>` : ""}</span>`;
 }
 var PIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z"/></svg>';
+function markerColorStyle(color) {
+  return /^#[0-9a-fA-F]{6}$/.test(color || "") ? ` style="--sad-marker-color:${escapeHtml(color)}"` : "";
+}
+function markerColorClass(color) {
+  return /^#[0-9a-fA-F]{6}$/.test(color || "") ? "is-custom" : `is-${escapeHtml(color)}`;
+}
 function renderReadBadges(node, markers) {
   if (!markers.length) {
     return "";
@@ -1591,7 +1591,8 @@ function renderReadBadges(node, markers) {
     const role = on ? "read" : isUnread ? "unread" : "none";
     const label = on ? marker.read : isUnread ? marker.unread : marker.unread || marker.read;
     const title = on ? `\u53D6\u6D88\u300C${marker.read}\u300D` : isUnread ? `\u6807\u4E3A\u300C${marker.read}\u300D` : marker.unread ? `\u6807\u8BB0\u4E3A\u300C${marker.unread}\u300D` : `\u6807\u8BB0\u4E3A\u300C${marker.read}\u300D`;
-    return `<button class="sad-read-badge is-${escapeHtml(marker.color)}${on ? " is-on" : ""}${isUnread ? " is-unread" : ""}${ghost ? " is-ghost" : ""}" type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${on ? "true" : "false"}" title="${title}" aria-label="${label}\uFF1A${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
+    const style = markerColorStyle(marker.color);
+    return `<button class="sad-read-badge ${markerColorClass(marker.color)}${on ? " is-on" : ""}${isUnread ? " is-unread" : ""}${ghost ? " is-ghost" : ""}"${style} type="button" data-sad-read="${escapeHtml(marker.name)}" data-sad-read-id="${escapeHtml(node.id)}" data-marker-role="${role}" aria-pressed="${on ? "true" : "false"}" title="${title}" aria-label="${label}\uFF1A${escapeHtml(node.title)}">${escapeHtml(label)}</button>`;
   }).join("");
 }
 function markerCounts(tree, markers) {
@@ -1643,15 +1644,17 @@ function renderReadFilter(tree, state, markers) {
   }
   const counts = markerCounts(tree, markers);
   const current = state.readFilter || "all";
-  const button = (value, label, count, extraClass = "") => `<button class="sad-read-filter__option${current === value ? " is-active" : ""}${extraClass}" type="button" data-sad-read-filter="${escapeHtml(value)}">${escapeHtml(label)}${count > 0 ? ` <span class="sad-read-filter__count">${count}</span>` : ""}</button>`;
+  const button = (value, label, count, extraClass = "", style = "") => `<button class="sad-read-filter__option${current === value ? " is-active" : ""}${extraClass}"${style} type="button" data-sad-read-filter="${escapeHtml(value)}">${escapeHtml(label)}${count > 0 ? ` <span class="sad-read-filter__count">${count}</span>` : ""}</button>`;
   const options = [button("all", "\u5168\u90E8", 0)];
   markers.forEach((marker) => {
     const item = counts[marker.name];
+    const colorClass = ` ${markerColorClass(marker.color)}`;
+    const colorStyle = markerColorStyle(marker.color);
     if (!marker.unread) {
-      options.push(button(`read:${marker.name}`, marker.read, item.read, ` is-color-${marker.color}`));
+      options.push(button(`read:${marker.name}`, marker.read, item.read, colorClass, colorStyle));
       return;
     }
-    options.push(button(`unread:${marker.name}`, marker.unread, item.unread, ` is-color-${marker.color}`));
+    options.push(button(`unread:${marker.name}`, marker.unread, item.unread, colorClass, colorStyle));
     options.push(button(`read:${marker.name}`, marker.read, item.read));
   });
   return `<span class="sad-read-filter" role="group" aria-label="\u9605\u8BFB\u6807\u8BB0\u7B5B\u9009">${options.join("")}</span>`;

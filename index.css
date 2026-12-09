@@ -1683,6 +1683,13 @@
   color: #e8a13c;
 }
 
+/* 自定义颜色（设置里用取色器选的 #rrggbb）：色值经 --sad-marker-color 内联传入 */
+.sad-read-badge.is-custom.is-on {
+  border-color: color-mix(in srgb, var(--sad-marker-color, var(--sad-accent)) 45%, var(--sad-border));
+  background: color-mix(in srgb, var(--sad-marker-color, var(--sad-accent)) 13%, transparent);
+  color: var(--sad-marker-color, var(--sad-accent));
+}
+
 .sad-read-badge:disabled {
   opacity: .5;
   cursor: default;
@@ -1770,6 +1777,11 @@
   color: #fff;
 }
 
+.sad-read-filter__option.is-custom.is-active .sad-read-filter__count {
+  background: var(--sad-marker-color, var(--sad-accent));
+  color: #fff;
+}
+
 /* 筛选后无结果的提示行 */
 .siyuan-auto-directory__empty-filter {
   padding: 10px 0;
@@ -1823,6 +1835,18 @@
   height: 26px;
   padding: 0 8px;
   font-size: 12.5px;
+}
+
+/* 胶囊颜色取色器：紧凑圆形 */
+.sad-settings__marker-color {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--sad-border);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
 }
 
 .sad-settings__marker-add {
