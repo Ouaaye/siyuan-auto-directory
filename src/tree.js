@@ -337,15 +337,7 @@ export function parseReadMarkers(ial, names) {
     if (ial && typeof ial === "object") {
         parsed = ial;
     } else {
-        const raw = text(ial).trim();
-        if (!raw) {
-            return {};
-        }
-        try {
-            parsed = JSON.parse(raw);
-        } catch (error) {
-            return {};
-        }
+        parsed = parseIal(ial);
     }
     if (!parsed || typeof parsed !== "object") {
         return {};
@@ -360,6 +352,38 @@ export function parseReadMarkers(ial, names) {
         }
     });
     return result;
+}
+
+// 解析思源 SQL 返回的 ial 字段。它有两种形态：
+// - 对象（部分接口直接给 JSON 对象）
+// - kramdown IAL 字符串：{: title="..." custom-read="1" ...}（不是 JSON，
+//   JSON.parse 会失败导致重启后标记全部丢失，这里按 key="value" 对解析）。
+function parseIal(value) {
+    const raw = text(value).trim();
+    if (!raw) {
+        return null;
+    }
+    if (raw.startsWith("{")) {
+        try {
+            const json = JSON.parse(raw);
+            if (json && typeof json === "object") {
+                return json;
+            }
+        } catch (error) {
+            // 不是 JSON，继续按 IAL 文本解析。
+        }
+    }
+    const body = raw.replace(/^:\{/, "").replace(/\}$/, "").trim();
+    if (!body) {
+        return null;
+    }
+    const parsed = {};
+    const pair = /([a-zA-Z0-9_-]+)="((?:[^"\\]|\\.)*)"/g;
+    let match;
+    while ((match = pair.exec(body)) !== null) {
+        parsed[match[1]] = match[2].replace(/\\(["\\])/g, "$1");
+    }
+    return parsed;
 }
 
 export function applyReadMarkers(tree, rows, names) {

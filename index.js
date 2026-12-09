@@ -1335,15 +1335,7 @@ function parseReadMarkers(ial, names) {
   if (ial && typeof ial === "object") {
     parsed = ial;
   } else {
-    const raw = text(ial).trim();
-    if (!raw) {
-      return {};
-    }
-    try {
-      parsed = JSON.parse(raw);
-    } catch (error) {
-      return {};
-    }
+    parsed = parseIal(ial);
   }
   if (!parsed || typeof parsed !== "object") {
     return {};
@@ -1358,6 +1350,32 @@ function parseReadMarkers(ial, names) {
     }
   });
   return result;
+}
+function parseIal(value) {
+  const raw = text(value).trim();
+  if (!raw) {
+    return null;
+  }
+  if (raw.startsWith("{")) {
+    try {
+      const json = JSON.parse(raw);
+      if (json && typeof json === "object") {
+        return json;
+      }
+    } catch (error) {
+    }
+  }
+  const body = raw.replace(/^:\{/, "").replace(/\}$/, "").trim();
+  if (!body) {
+    return null;
+  }
+  const parsed = {};
+  const pair = /([a-zA-Z0-9_-]+)="((?:[^"\\]|\\.)*)"/g;
+  let match;
+  while ((match = pair.exec(body)) !== null) {
+    parsed[match[1]] = match[2].replace(/\\(["\\])/g, "$1");
+  }
+  return parsed;
 }
 function applyReadMarkers(tree, rows, names) {
   if (!names.length) {

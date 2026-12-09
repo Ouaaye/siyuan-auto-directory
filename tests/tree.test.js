@@ -264,3 +264,14 @@ test("parseReadMarkers distinguishes read (1) from explicit unread (0)", () => {
     assert.deepEqual(parseReadMarkers('{"custom-read":"x"}', ["read"]), {});
     assert.deepEqual(parseReadMarkers("{}", ["read"]), {});
 });
+
+// 思源 SQL 返回的 ial 是 kramdown 格式（{: key="value" ...}），不是 JSON；
+// 之前用 JSON.parse 解析失败导致重启后标记胶囊全部消失。
+test("parseReadMarkers parses kramdown ial string from SQL", () => {
+    const realIal = '{: title="workbody数控车床学习" type="doc" updated="20261116160536" custom-point="1" custom-read="1" id="20261107191555-u1cjpr6" custom-test="1"}';
+    assert.deepEqual(parseReadMarkers(realIal, ["read", "point", "test"]), {read: true, point: true, test: true});
+    const unreadIal = '{: id="20261107191620-rojw4o9" title="G0 快速定位" custom-point="1" custom-read="0"}';
+    assert.deepEqual(parseReadMarkers(unreadIal, ["read", "point"]), {read: false, point: true});
+    // 无标记属性 = 未标记
+    assert.deepEqual(parseReadMarkers('{: id="x" title="t"}', ["read"]), {});
+});
