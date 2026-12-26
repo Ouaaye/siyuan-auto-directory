@@ -3152,6 +3152,65 @@ var DirectoryOverlay = class {
   }
 };
 
+// src/dialog-guard.js
+var DIALOG_OPEN_CLASS = "sad-dialog-open";
+var DIALOG_SELECTOR = ".b3-dialog, .b3-text-field__mask";
+var EXCLUDED_SELECTOR = '.fn__none, [data-dialog-closing="true"]';
+var FALLBACK_INTERVAL = 1e3;
+function hasVisibleDialog(doc) {
+  if (!doc || typeof doc.querySelectorAll !== "function") {
+    return false;
+  }
+  const nodes = doc.querySelectorAll(DIALOG_SELECTOR);
+  for (let i = 0; i < nodes.length; i += 1) {
+    const node = nodes[i];
+    if (typeof node.closest === "function" && node.closest(EXCLUDED_SELECTOR)) {
+      continue;
+    }
+    if (typeof node.getClientRects === "function" && node.getClientRects().length === 0) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+function startDialogGuard(doc = typeof document !== "undefined" ? document : null, view = typeof window !== "undefined" ? window : null) {
+  const body = doc && doc.body;
+  if (!body || !body.classList) {
+    return null;
+  }
+  const sync = () => {
+    body.classList.toggle(DIALOG_OPEN_CLASS, hasVisibleDialog(doc));
+  };
+  let observer = null;
+  const ObserverCtor = view && view.MutationObserver || (typeof MutationObserver === "function" ? MutationObserver : null);
+  if (ObserverCtor) {
+    observer = new ObserverCtor(sync);
+    observer.observe(body, { childList: true });
+  }
+  let timer = null;
+  const setTimer = view && view.setInterval ? view.setInterval.bind(view) : typeof setInterval === "function" ? setInterval : null;
+  const clearTimer = view && view.clearInterval ? view.clearInterval.bind(view) : typeof clearInterval === "function" ? clearInterval : null;
+  if (setTimer) {
+    timer = setTimer(sync, FALLBACK_INTERVAL);
+    if (timer && typeof timer.unref === "function") {
+      timer.unref();
+    }
+  }
+  sync();
+  return () => {
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    if (timer !== null && clearTimer) {
+      clearTimer(timer);
+      timer = null;
+    }
+    body.classList.remove(DIALOG_OPEN_CLASS);
+  };
+}
+
 // src/outline.js
 var ACTIVE_CLASS = "sad-outline-active";
 var SCROLL_HIDE_CLASS = "sad-outline-hide-scrollbar";
@@ -3960,6 +4019,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     this.protyles = /* @__PURE__ */ new Set();
     this.navigationStacks = /* @__PURE__ */ new Map();
     this.overlay = null;
+    this.stopDialogGuard = null;
     this.workspaceForest = null;
     this.workspaceForestAt = 0;
     this.lastForceRefreshAt = 0;
@@ -4017,8 +4077,15 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
     } catch (error) {
       console.warn("[siyuan-auto-directory] \u521D\u59CB\u5316\u7F16\u8F91\u5668\u5931\u8D25", error);
     }
+    if (typeof document !== "undefined") {
+      this.stopDialogGuard = startDialogGuard(document);
+    }
   }
   onunload() {
+    if (this.stopDialogGuard) {
+      this.stopDialogGuard();
+      this.stopDialogGuard = null;
+    }
     document.removeEventListener("keydown", this.onGlobalKeydown, true);
     if (this.overlay) {
       this.overlay.close();

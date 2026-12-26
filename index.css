@@ -1216,6 +1216,11 @@
   pointer-events: none;
 }
 
+/* 弹窗打开期间隐藏右侧大纲，避免带 transform 的合成层穿透弹窗白底。 */
+body.sad-dialog-open .sad-outline {
+  visibility: hidden !important;
+}
+
 .sad-outline__card {
   pointer-events: auto;
 }

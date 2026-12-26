@@ -28,6 +28,7 @@ import { loadLegacyBlocks } from "./legacy.js";
 import { appendNavigationOrigin } from "./navigation.js";
 import { DirectoryPanel } from "./panel.js";
 import { DirectoryOverlay } from "./overlay.js";
+import { startDialogGuard } from "./dialog-guard.js";
 import { buildDocOutline, buildOutline, collectDomHeadings, OutlinePanel } from "./outline.js";
 import { buildWorkspaceForest } from "./workspace.js";
 import {
@@ -59,6 +60,7 @@ export class AutoDirectoryPlugin extends Plugin {
         this.protyles = new Set();
         this.navigationStacks = new Map();
         this.overlay = null;
+        this.stopDialogGuard = null;
         this.workspaceForest = null;
         this.workspaceForestAt = 0;
         this.lastForceRefreshAt = 0;
@@ -126,9 +128,18 @@ export class AutoDirectoryPlugin extends Plugin {
         } catch (error) {
             console.warn("[siyuan-auto-directory] 初始化编辑器失败", error);
         }
+
+        // 思源弹窗与大纲重叠时会出现合成层级穿透，弹窗期间直接隐藏右侧大纲。
+        if (typeof document !== "undefined") {
+            this.stopDialogGuard = startDialogGuard(document);
+        }
     }
 
     onunload() {
+        if (this.stopDialogGuard) {
+            this.stopDialogGuard();
+            this.stopDialogGuard = null;
+        }
         document.removeEventListener("keydown", this.onGlobalKeydown, true);
         if (this.overlay) {
             this.overlay.close();

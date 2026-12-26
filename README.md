@@ -2,7 +2,7 @@ English | [中文](https://github.com/Ouaaye/siyuan-auto-directory/blob/main/REA
 
 # Auto Directory
 
-Version `1.6.1` · Requires SiYuan `3.8.0+`
+Version `1.6.2` · Requires SiYuan `3.8.0+`
 
 Auto Directory is a SiYuan plugin. Open a note to browse its child documents and references above the document body. To find another note, press `Ctrl+Alt+D` to open Quick Directory for the entire workspace. When reading a long document, enable the right-side outline to jump between H1–H6 headings.
 
@@ -58,6 +58,7 @@ I also maintain [QuickAdd](https://github.com/chenrongchaogiveme/siyuan-quickadd
 - `src/workspace.js`: workspace-wide tree building, `sort.json` ordering, and current-document lookup
 - `src/overlay.js`: quick-directory overlay (tree expansion, search, keyboard handling)
 - `src/outline.js`: right-side heading outline (H1–H6 levels, scroll/cursor following, jump and collapse)
+- `src/dialog-guard.js`: hides the right-side outline while SiYuan dialogs are open and restores it after they close
 - `src/tree.js`: document tree building, pin sorting, tag merging, reference merging, and signatures
 - `src/renderer.js`: renders only visible levels and a small number of inline references
 - `src/panel.js`: overlay lifecycle, expand, open, and delete
@@ -124,6 +125,11 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Changelog
 
 Newest version first.
+
+### 1.6.2
+
+- Fixed the right-side heading outline (faded gray text and thin scrollbar) overlapping dialog inputs in SiYuan popups such as document rename, move confirmation, plugin settings (`.b3-dialog`) and text-field input masks (`.b3-text-field__mask`).
+- The outline hides automatically while any dialog is open and restores its visibility and interaction once the last dialog closes. The hiding state is also cleaned up on plugin unload, with no change to outline headings, following, expand/collapse, or navigation.
 
 ### 1.6.1
 
