@@ -1,6 +1,8 @@
 import { confirm, Dialog, fetchSyncPost, showMessage } from "siyuan";
-import { getDocInfo, getDocPath, getHPath, getRefText, removeDocuments, renameDoc } from "./api.js";
+import { getDocInfo, getDocPath, getHPath, getRefText, moveDocsByID, removeDocuments, renameDoc, reorderDocs } from "./api.js";
 import { text } from "./dom.js";
+import { showMoveConfirm } from "./move-dialog.js";
+import { applyForestMove, evaluateForestDrop, findForestNode, moveTargetApiId } from "./forest-move.js";
 import {
     buildCopySubmenuItems,
     formatCopyContent,
@@ -13,6 +15,30 @@ import {
 import { countDocuments, findAncestorKeys, searchWorkspaceRows } from "./workspace.js";
 
 export const OVERLAY_LIMIT = 400;
+
+// 进程内缓存上一次快速目录森林，下次 Ctrl+Alt+D 秒开骨架，后台拉新数据再替换。
+let lastKnownWorkspaceForest = null;
+let lastKnownWorkspaceCurrentId = "";
+
+function renderHighlightedText(value, query) {
+    const source = text(value);
+    const q = text(query).trim().toLowerCase();
+    if (!q) {
+        return escapeHtml(source);
+    }
+    const tokens = Array.from(new Set(q.split(/\s+/).filter((t) => t.length >= 1)))
+        .filter((token) => source.toLowerCase().includes(token))
+        .sort((a, b) => b.length - a.length);
+    if (!tokens.length) {
+        return escapeHtml(source);
+    }
+    const pattern = new RegExp(`(${tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+    return source.split(pattern).map((part) => {
+        const lower = part.toLowerCase();
+        const hit = tokens.some((token) => lower === token);
+        return hit ? `<mark class="sad-overlay__mark">${escapeHtml(part)}</mark>` : escapeHtml(part);
+    }).join("");
+}
 
 function escapeHtml(value) {
     return text(value)
@@ -192,6 +218,7 @@ export class DirectoryOverlay {
         this.pendingRemovals = new Map();
         this.pendingRenames = new Map();
         this.followupTimer = null;
+        this.dragState = {sourceId: "", targetKey: "", position: ""};
         this.onKeydownBound = (event) => this.onKeydown(event);
     }
 
@@ -209,21 +236,35 @@ export class DirectoryOverlay {
         if (this.input) {
             this.input.value = "";
         }
+        this.dragState = {sourceId: "", targetKey: "", position: ""};
         this.activeIndex = 0;
-        this.forest = [];
-        this.expanded = new Set();
-        this.currentId = "";
-        this.loading = true;
-        this.scrollToCurrent = false;
-        // 保留 pendingRemovals / pendingRenames（30s 兜底过期机制），防止重开浮层时旧缓存/滞后 SQL 让已删行复活。
+        // 保留 pendingRemovals / pendingRenames，防止重开浮层时旧缓存/滞后 SQL 让已删行复活。
+        const hadCache = Array.isArray(lastKnownWorkspaceForest) && lastKnownWorkspaceForest.length > 0;
+        if (hadCache) {
+            // 先用上一次成功加载的目录秒开骨架，后台拉取新数据回来后由 setWorkspace 无感替换。
+            const currentId = text(context && context.id) || lastKnownWorkspaceCurrentId;
+            this.forest = this.applyPendingToForest(lastKnownWorkspaceForest);
+            this.currentId = currentId;
+            this.loading = false;
+            this.expanded = new Set(findAncestorKeys(this.forest, currentId));
+            this.scrollToCurrent = true;
+            this.applyFilter();
+            this.scope && (this.scope.textContent = this.formatScopeText());
+        } else {
+            this.forest = [];
+            this.expanded = new Set();
+            this.currentId = "";
+            this.loading = true;
+            this.scrollToCurrent = false;
+            if (this.scope) {
+                this.scope.textContent = "正在加载…";
+            }
+            this.applyFilter();
+        }
         if (this.followupTimer) {
             clearTimeout(this.followupTimer);
             this.followupTimer = null;
         }
-        if (this.scope) {
-            this.scope.textContent = "正在加载…";
-        }
-        this.applyFilter();
         document.addEventListener("keydown", this.onKeydownBound, true);
         window.setTimeout(() => {
             if (this.input) {
@@ -232,21 +273,55 @@ export class DirectoryOverlay {
         }, 0);
     }
 
+    formatScopeText() {
+        const total = countDocuments(this.forest);
+        return total ? `${total} 篇文档 · ${this.forest.length} 个笔记本` : "";
+    }
+
     setWorkspace(forest, currentId) {
-        this.forest = this.applyPendingToForest(Array.isArray(forest) ? forest : []);
-        this.currentId = text(currentId);
+        const incoming = Array.isArray(forest) ? forest : [];
+        if (incoming.length) {
+            lastKnownWorkspaceForest = incoming;
+        }
+        lastKnownWorkspaceCurrentId = text(currentId);
+
+        const prevActiveKey = this.visible && this.visible[this.activeIndex]
+            ? this.visible[this.activeIndex].key : "";
+        const hadRendered = Boolean(this.forest && this.forest.length && !this.loading);
+        const prevExpanded = new Set(this.expanded || []);
+
+        this.forest = this.applyPendingToForest(incoming);
+        if (typeof currentId === "string" && currentId) {
+            this.currentId = currentId;
+        }
         this.loading = false;
-        this.expanded = new Set();
-        findAncestorKeys(this.forest, this.currentId).forEach((key) => this.expanded.add(key));
-        this.scrollToCurrent = Boolean(this.currentId);
+        if (hadRendered) {
+            // 面板已打开时只保留用户当前的展开/收起状态，绝不强制把当前文档祖先重新展开。
+            this.expanded = prevExpanded;
+            this.scrollToCurrent = false;
+        } else {
+            // 首次拿到目录数据时才默认展开到当前文档并定位一次。
+            this.expanded = new Set(findAncestorKeys(this.forest, this.currentId));
+            this.scrollToCurrent = true;
+        }
         if (this.scope) {
-            const total = countDocuments(this.forest);
-            this.scope.textContent = total ? `${total} 篇文档 · ${this.forest.length} 个笔记本` : "";
+            this.scope.textContent = this.formatScopeText();
         }
         this.applyFilter();
-        const index = this.visible.findIndex((row) => row.current);
-        if (index >= 0) {
-            this.activeIndex = index;
+        if (hadRendered) {
+            const keyIndex = prevActiveKey
+                ? this.visible.findIndex((row) => row.key === prevActiveKey) : -1;
+            if (keyIndex >= 0) {
+                this.activeIndex = keyIndex;
+            } else {
+                this.activeIndex = Math.min(Math.max(0, this.activeIndex), Math.max(0, this.visible.length - 1));
+            }
+            this.renderList();
+        } else {
+            const curIndex = this.visible.findIndex((row) => row.current);
+            if (curIndex >= 0) {
+                this.activeIndex = curIndex;
+            }
             this.renderList();
         }
     }
@@ -286,7 +361,7 @@ export class DirectoryOverlay {
       <span class="sad-overlay__scope"></span>
     </div>
     <div class="sad-overlay__list" role="listbox" aria-label="目录文档"></div>
-    <div class="sad-overlay__foot">↑↓ 选择 · ←→ 折叠/展开 · Enter 打开 · 点三角折叠 · Esc 关闭</div>
+    <div class="sad-overlay__foot">↑↓ 选择 · ←→ 折叠/展开 · Enter 打开 · 拖拽移动 · 右键更多 · Esc 关闭</div>
   </div>`;
         wrapper.addEventListener("mousedown", (event) => {
             if (event.target && event.target.closest && event.target.closest("[data-sad-overlay-close]")) {
@@ -335,25 +410,71 @@ export class DirectoryOverlay {
         wrapper.addEventListener("contextmenu", (event) => {
             this.openContextMenu(event);
         });
+        wrapper.addEventListener("dragstart", (event) => this.onDragStart(event));
+        wrapper.addEventListener("dragover", (event) => this.onDragOver(event));
+        wrapper.addEventListener("dragleave", (event) => this.onDragLeave(event));
+        wrapper.addEventListener("drop", (event) => this.onDrop(event));
+        wrapper.addEventListener("dragend", () => this.clearDragVisual());
         this.input = wrapper.querySelector(".sad-overlay__search");
         this.list = wrapper.querySelector(".sad-overlay__list");
         this.scope = wrapper.querySelector(".sad-overlay__scope");
         this.input.addEventListener("input", () => {
             this.query = this.input.value;
             this.activeIndex = 0;
+            if (this.list) {
+                this.list.scrollTop = 0;
+            }
             this.applyFilter();
         });
         document.body.appendChild(wrapper);
         this.element = wrapper;
     }
 
-    renderList() {
+    captureListAnchor() {
+        if (!this.list || typeof this.list.getBoundingClientRect !== "function") {
+            return null;
+        }
+        const listRect = this.list.getBoundingClientRect();
+        const rows = this.list.querySelectorAll("[data-sad-overlay-row]");
+        for (const el of rows) {
+            const rect = el.getBoundingClientRect();
+            if (rect.bottom > listRect.top) {
+                return {key: el.getAttribute("data-sad-overlay-row"), offset: rect.top - listRect.top};
+            }
+        }
+        return {key: "", scrollTop: this.list.scrollTop || 0};
+    }
+
+    restoreListAnchor(anchor) {
+        if (!this.list || !anchor) {
+            return;
+        }
+        if (anchor.key) {
+            const safe = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(anchor.key) : anchor.key;
+            const el = typeof this.list.querySelector === "function"
+                ? this.list.querySelector(`[data-sad-overlay-row="${safe}"]`) : null;
+            if (el && typeof el.getBoundingClientRect === "function") {
+                const listRect = this.list.getBoundingClientRect();
+                this.list.scrollTop += (el.getBoundingClientRect().top - listRect.top) - anchor.offset;
+                return;
+            }
+        }
+        if (typeof anchor.scrollTop === "number") {
+            this.list.scrollTop = anchor.scrollTop;
+        }
+    }
+
+    renderList(options = {}) {
         if (!this.list) {
             return;
         }
+        // 除显式要求滚动定位（首次定位当前文档 / 键盘移动）外，重绘一律保持当前视口锚点不跳动。
+        const keepAnchor = options.preserveScroll !== false && !this.scrollToCurrent;
+        const anchor = keepAnchor ? this.captureListAnchor() : null;
         if (!this.visible.length) {
             const empty = this.loading ? "正在加载…" : (this.forest.length ? "没有匹配的文档" : "没有可显示的文档");
             this.list.innerHTML = '<div class="sad-overlay__empty">' + empty + "</div>";
+            if (anchor) this.restoreListAnchor(anchor);
             return;
         }
         this.list.innerHTML = this.visible.map((row, index) => {
@@ -370,17 +491,232 @@ export class DirectoryOverlay {
             const twisty = row.hasChildren ? (row.expanded ? "▾" : "▸") : "";
             const sub = row.sub ? `<span class="sad-overlay__sub">${escapeHtml(row.sub)}</span>` : "";
             const badge = row.current ? '<span class="sad-overlay__badge">当前</span>' : "";
+            const draggable = !row.isNotebook && row.id ? ' draggable="true"' : "";
+            const titleHtml = row.isNotebook ? escapeHtml(row.title) : renderHighlightedText(row.title, this.query);
             return `
-    <button class="${classes.join(" ")}" type="button" role="option" aria-selected="${index === this.activeIndex}" data-sad-overlay-row="${escapeHtml(row.key)}" style="padding-left:${8 + row.depth * 16}px">
+    <button class="${classes.join(" ")}" type="button" role="option"${draggable} aria-selected="${index === this.activeIndex}" data-sad-overlay-row="${escapeHtml(row.key)}" style="padding-left:${8 + row.depth * 16}px">
       <span class="sad-overlay__twisty"${row.hasChildren ? ` data-sad-overlay-toggle="${escapeHtml(row.key)}"` : ""}>${twisty}</span>
       <span class="sad-overlay__body">
-        <span class="sad-overlay__title">${escapeHtml(row.title)}</span>
+        <span class="sad-overlay__title">${titleHtml}</span>
         ${sub}
       </span>
       ${badge}
     </button>`;
         }).join("");
-        this.scrollActive();
+        if (this.scrollToCurrent || options.preserveScroll === false) {
+            this.scrollActive();
+        } else if (anchor) {
+            this.restoreListAnchor(anchor);
+        }
+    }
+
+    rowDataFromElement(rowEl) {
+        if (!rowEl) {
+            return null;
+        }
+        const key = rowEl.getAttribute("data-sad-overlay-row");
+        return this.visible.find((row) => row.key === key) || null;
+    }
+
+    dropPositionForTarget(row, rowEl, event) {
+        if (!row) {
+            return "";
+        }
+        // 搜索模式或笔记本行只允许「移入内部」，避免平铺列表里看不出兄弟插入位置。
+        if (row.isNotebook || this.query.trim()) {
+            return "inside";
+        }
+        const rect = rowEl.getBoundingClientRect();
+        const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5;
+        if (ratio < 0.3) {
+            return "before";
+        }
+        if (ratio > 0.7) {
+            return "after";
+        }
+        return "inside";
+    }
+
+    clearDragVisual() {
+        this.dragState = {sourceId: "", targetKey: "", position: ""};
+        if (this.list && typeof this.list.querySelectorAll === "function") {
+            this.list.querySelectorAll(".is-dragging, .is-drop-inside, .is-drop-before, .is-drop-after").forEach((el) => {
+                el.classList.remove("is-dragging", "is-drop-inside", "is-drop-before", "is-drop-after");
+            });
+        }
+    }
+
+    onDragStart(event) {
+        const target = event.target;
+        const rowEl = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+        const row = this.rowDataFromElement(rowEl);
+        if (!row || row.isNotebook || !row.id || this.loading) {
+            event.preventDefault();
+            return;
+        }
+        if (!this.dragState || !this.dragState.sourceId || this.dragState.sourceId !== row.id) {
+            this.clearDragVisual();
+        }
+        this.dragState = {sourceId: row.id, targetKey: "", position: ""};
+        rowEl.classList.add("is-dragging");
+        if (event.dataTransfer) {
+            event.dataTransfer.effectAllowed = "move";
+            event.dataTransfer.setData("text/plain", row.id);
+        }
+    }
+
+    onDragOver(event) {
+        const sourceId = (this.dragState && this.dragState.sourceId) || "";
+        if (!sourceId) {
+            return;
+        }
+        const target = event.target;
+        const rowEl = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+        const row = this.rowDataFromElement(rowEl);
+        if (!rowEl || !row) {
+            this.clearDropTargetClasses();
+            return;
+        }
+        const position = this.dropPositionForTarget(row, rowEl, event);
+        const check = evaluateForestDrop(this.forest, sourceId, row.id, position);
+        if (!check || !check.ok) {
+            this.clearDropTargetClasses();
+            if (event.dataTransfer) {
+                event.dataTransfer.dropEffect = "none";
+            }
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = "move";
+        }
+        this.clearDropTargetClasses();
+        this.dragState.targetKey = row.key;
+        this.dragState.position = position;
+        rowEl.classList.add(`is-drop-${position}`);
+    }
+
+    clearDropTargetClasses() {
+        if (this.dragState) {
+            this.dragState.targetKey = "";
+            this.dragState.position = "";
+        }
+        if (this.list && typeof this.list.querySelectorAll === "function") {
+            this.list.querySelectorAll(".is-drop-inside, .is-drop-before, .is-drop-after").forEach((el) => {
+                el.classList.remove("is-drop-inside", "is-drop-before", "is-drop-after");
+            });
+        }
+    }
+
+    onDragLeave(event) {
+        const target = event.target;
+        const rowEl = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+        if (!rowEl) {
+            return;
+        }
+        if (event.relatedTarget && rowEl.contains(event.relatedTarget)) {
+            return;
+        }
+        if (this.dragState && rowEl.getAttribute("data-sad-overlay-row") === this.dragState.targetKey) {
+            this.clearDropTargetClasses();
+        }
+    }
+
+    onDrop(event) {
+        const sourceId = (this.dragState && this.dragState.sourceId) || "";
+        if (!sourceId) {
+            return;
+        }
+        const target = event.target;
+        const rowEl = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+        const row = this.rowDataFromElement(rowEl);
+        const position = (this.dragState && this.dragState.position)
+            || this.dropPositionForTarget(row, rowEl, event);
+        this.clearDragVisual();
+        if (!rowEl || !row) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        this.requestMoveDocument(sourceId, row.id, position);
+    }
+
+    async requestMoveDocument(sourceId, targetId, position) {
+        const check = evaluateForestDrop(this.forest, sourceId, targetId, position);
+        if (!check || !check.ok) {
+            return false;
+        }
+        const source = findForestNode(this.forest, sourceId);
+        const target = findForestNode(this.forest, targetId);
+        if (!source || !target) {
+            return false;
+        }
+        const relation = position === "inside"
+            ? "内，作为它的子文档"
+            : (position === "before" ? "上方（同一层级）" : "下方（同一层级）");
+        const confirmConfig = (this.plugin && this.plugin.config) || {};
+        if (confirmConfig.confirmMove === false) {
+            return this.performMoveDocument(source, target, position, relation);
+        }
+        return new Promise((resolve) => {
+            const dialog = showMoveConfirm({
+                sourceTitle: source.title,
+                targetTitle: target.title,
+                relation,
+            }, async ({dontAsk} = {}) => {
+                try {
+                    if (dontAsk && this.plugin && typeof this.plugin.updateConfig === "function") {
+                        await this.plugin.updateConfig({...this.plugin.config, confirmMove: false});
+                    }
+                    const moved = await this.performMoveDocument(source, target, position, relation);
+                    resolve(moved);
+                } catch (error) {
+                    resolve(false);
+                }
+            });
+            raiseDialogAboveOverlay(dialog);
+            // 取消移动弹窗时结束 Promise，保持状态干净
+            const cancel = dialog && dialog.element ? dialog.element.querySelector("[data-sad-move-cancel]") : null;
+            if (cancel) {
+                cancel.addEventListener("click", () => resolve(false));
+            }
+        });
+    }
+
+    async performMoveDocument(source, target, position, relation) {
+        try {
+            if (position === "inside") {
+                const toID = moveTargetApiId(this.forest, target.id, "inside") || target.id;
+                await moveDocsByID([source.id], toID);
+            } else {
+                const result = await reorderDocs([source.id], target.id, position);
+                if (result && result.changed === false) {
+                    showMessage(result.conflict
+                        ? "同级排序存在自定义排序冲突，请先在思源文档树中调整排序"
+                        : "目录顺序没有变化");
+                    return false;
+                }
+            }
+            // 乐观更新父子结构并立即重绘，后台对齐内核数据。
+            this.forest = applyForestMove(this.forest, source.id, target.id, position);
+            if (this.plugin && this.plugin.workspaceForest) {
+                this.plugin.workspaceForest = null;
+                this.plugin.workspaceForestAt = 0;
+            }
+            if (position === "inside") {
+                this.expanded.add(target.isNotebook ? target.key : target.id);
+            }
+            this.applyFilter();
+            showMessage(`已将「${source.title}」移动到「${target.title}」${relation}`);
+            // 移动后 SQL 的 hpath 索引也有数百毫秒延迟，延时补刷避免刚乐观排好的位置闪回旧位置。
+            this.scheduleFollowupRefresh();
+            return true;
+        } catch (error) {
+            console.error("[siyuan-auto-directory] 移动文档失败", error);
+            showMessage("移动文档失败：" + (error && error.message ? error.message : String(error)));
+            return false;
+        }
     }
 
     toggle(key) {
@@ -409,7 +745,8 @@ export class DirectoryOverlay {
         const next = this.activeIndex + delta;
         this.activeIndex = Math.max(0, Math.min(this.visible.length - 1, next));
         this.syncActive();
-        this.scrollActive();
+        // 键盘移动时临时开启滚动定位，确保选中项可见
+        this.renderList({preserveScroll: false});
     }
 
     syncActive() {
@@ -425,20 +762,26 @@ export class DirectoryOverlay {
     }
 
     scrollActive() {
-        if (!this.list) {
+        if (!this.list || typeof this.list.getBoundingClientRect !== "function") {
             return;
         }
-        if (this.scrollToCurrent) {
-            const current = this.list.querySelector(".is-current");
-            this.scrollToCurrent = false;
-            if (current && typeof current.scrollIntoView === "function") {
-                current.scrollIntoView({block: "center"});
-                return;
-            }
+        const center = this.scrollToCurrent;
+        this.scrollToCurrent = false;
+        const target = (center && this.list.querySelector(".is-current")) || this.list.querySelector(".is-active");
+        if (!target || typeof target.getBoundingClientRect !== "function") {
+            return;
         }
-        const active = this.list.querySelector(".is-active");
-        if (active && typeof active.scrollIntoView === "function") {
-            active.scrollIntoView({block: "nearest"});
+        // 直接调整列表自身的 scrollTop，避免 scrollIntoView 连带滚动面板/外层页面造成“拉回”。
+        const listRect = this.list.getBoundingClientRect();
+        const rect = target.getBoundingClientRect();
+        if (center) {
+            this.list.scrollTop += (rect.top - listRect.top) - (this.list.clientHeight - rect.height) / 2;
+            return;
+        }
+        if (rect.top < listRect.top) {
+            this.list.scrollTop += rect.top - listRect.top;
+        } else if (rect.bottom > listRect.bottom) {
+            this.list.scrollTop += rect.bottom - listRect.bottom;
         }
     }
 
@@ -654,11 +997,27 @@ export class DirectoryOverlay {
                     }
                 });
             }
-            if (input) {
+            const focusRenameInput = () => {
+                if (!input) {
+                    return;
+                }
                 input.focus();
                 if (typeof input.select === "function") {
-                    input.select();
+                    try {
+                        input.select();
+                    } catch {
+                        // 忽略某些只读/合成环境下的 select 异常
+                    }
                 }
+            };
+            focusRenameInput();
+            // 弹窗动画与焦点接管结束后再确保一次全选，避免打开瞬间选区丢失。
+            if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+                window.setTimeout(() => {
+                    if (input && input.isConnected) {
+                        focusRenameInput();
+                    }
+                }, 60);
             }
             return dialog;
         })();
@@ -705,22 +1064,17 @@ export class DirectoryOverlay {
     }
 
     applyPendingToForest(inputForest) {
-        const now = Date.now();
         let forest = Array.isArray(inputForest) ? inputForest : [];
         if (this.pendingRemovals) {
-            for (const [id, at] of Array.from(this.pendingRemovals.entries())) {
-                if (now - at > 30000) {
-                    this.pendingRemovals.delete(id);
-                    continue;
-                }
+            for (const id of this.pendingRemovals.keys()) {
                 if (findNodeInForest(forest, id)) {
                     forest = removeNodeFromForest(forest, id);
                 }
             }
         }
         if (this.pendingRenames) {
-            for (const [id, entry] of Array.from(this.pendingRenames.entries())) {
-                if (now - entry.at > 10000) {
+            for (const [id, entry] of this.pendingRenames.entries()) {
+                if (Date.now() - entry.at > 10000) {
                     this.pendingRenames.delete(id);
                     continue;
                 }
@@ -798,27 +1152,32 @@ export class DirectoryOverlay {
         const pendingRenames = this.pendingRenames;
         let needFollowup = false;
 
-        // 1. 删除核对：只有 loaded 里仍出现该 id 时才查文件树 getPathByID 区分“SQL 滞后”与“删除未生效”。
-        //    文件树已不存在的 id 保留 pending 过滤标记（30s 兜底），防止跨重开命中 3s 缓存时复活。
-        for (const [id, at] of Array.from(pendingRemovals.entries())) {
-            const existsInLoaded = Boolean(findNodeInForest(forest, id));
-            if (now - at > 30000) {
-                pendingRemovals.delete(id);
-                continue;
-            }
+        // 1. 删除核对：用文件树 getPathByID（静默请求）区分“SQL 滞后/缓存未清”与“删除确未生效”。
+        //    只有文件树确认不存在、且连续两次后台森林也都不再包含该 id 后，才彻底清除过滤标记，绝不靠固定超时放行。
+        for (const [id, state] of Array.from(pendingRemovals.entries())) {
+            const st = (typeof state === "object" && state) ? state : {at: Number(state) || Date.now(), confirmed: 0};
+            pendingRemovals.set(id, st);
             try {
-                // 第 4 参 false = 静默请求，避免已删除文档触发思源原生 "tree not found" 弹窗提示。
                 const check = await fetchSyncPost("/api/filetree/getPathByID", {id}, undefined, false);
                 if (check && check.code === 0 && check.data && check.data.path) {
                     // 磁盘文件仍存在：删除未真正生效，放回该行并提示。
                     pendingRemovals.delete(id);
                     showMessage("删除未生效，文档仍存在：" + id);
-                } else if (existsInLoaded) {
+                    continue;
+                }
+                // 文件树确认不存在：若森林仍包含则剔除，同时累计连续未出现的次数。
+                if (findNodeInForest(forest, id)) {
                     forest = removeNodeFromForest(forest, id);
+                    st.confirmed = 0;
                     needFollowup = true;
+                } else {
+                    st.confirmed = (st.confirmed || 0) + 1;
+                    if (st.confirmed >= 2) {
+                        pendingRemovals.delete(id);
+                    }
                 }
             } catch {
-                if (existsInLoaded) {
+                if (findNodeInForest(forest, id)) {
                     forest = removeNodeFromForest(forest, id);
                     needFollowup = true;
                 }
@@ -912,8 +1271,7 @@ export class DirectoryOverlay {
         const prevActiveKey = this.visible && this.visible[this.activeIndex]
             ? this.visible[this.activeIndex].key : "";
 
-        // 保留用户已展开的分支，同时展开当前文档所在链。
-        findAncestorKeys(forest, this.currentId).forEach((key) => expanded.add(key));
+        // 只沿用用户当前的展开/收起状态；后台刷新（含拖拽后的延时补刷）绝不重新展开用户收起的目录。
         this.forest = this.applyPendingToForest(forest);
         if (this.currentId && !findNodeInForest(this.forest, this.currentId)) {
             this.currentId = "";
@@ -921,6 +1279,9 @@ export class DirectoryOverlay {
         this.loading = false;
         this.expanded = expanded;
         this.scrollToCurrent = false;
+        if (this.forest.length) {
+            lastKnownWorkspaceForest = this.forest;
+        }
         if (this.scope) {
             const total = countDocuments(this.forest);
             this.scope.textContent = total ? `${total} 篇文档 · ${this.forest.length} 个笔记本` : "";
@@ -980,11 +1341,22 @@ export class DirectoryOverlay {
         if (!this.isOpen) {
             return;
         }
-        // 弹窗打开期间把按键交给思源弹窗处理，避免方向键/Enter 误操作背后的快速目录。
-        if (typeof document !== "undefined" && document.querySelector) {
-            const visibleDialog = document.querySelector(".b3-dialog--open, [data-key]");
-            if (visibleDialog && !(this.element && this.element.contains(visibleDialog))) {
-                return;
+        // 弹窗打开期间把按键交给思源弹窗处理，避免方向键/Enter/Esc 误操作背后的快速目录。
+        // 注意思源 Dialog 外层 class 是 .b3-dialog（关闭后只是隐藏不立即移除），因此按实际可见性判断。
+        if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+            const dialogs = document.querySelectorAll(".b3-dialog, .b3-text-field__mask");
+            for (let i = 0; i < dialogs.length; i += 1) {
+                const d = dialogs[i];
+                if (d.classList && (d.classList.contains("fn__none") || d.getAttribute("data-dialog-closing") === "true")) {
+                    continue;
+                }
+                if (this.element && d === this.element) {
+                    continue;
+                }
+                if (typeof d.getClientRects === "function" && d.getClientRects().length > 0) {
+                    // 自定义重命名输入框等弹窗内已处理 Enter/Escape，统一交给弹窗自身。
+                    return;
+                }
             }
         }
         if (event.isComposing) {
@@ -1034,6 +1406,7 @@ export class DirectoryOverlay {
 
     close() {
         document.removeEventListener("keydown", this.onKeydownBound, true);
+        this.clearDragVisual();
         if (this.followupTimer) {
             clearTimeout(this.followupTimer);
             this.followupTimer = null;

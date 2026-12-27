@@ -2,7 +2,7 @@ English | [中文](https://github.com/Ouaaye/siyuan-auto-directory/blob/main/REA
 
 # Auto Directory
 
-Version `1.7.1` · Requires SiYuan `3.8.0+`
+Version `1.7.2` · Requires SiYuan `3.8.0+`
 
 Auto Directory is a SiYuan plugin. Open a note to browse its child documents and references above the document body. To find another note, press `Ctrl+Alt+D` to open Quick Directory for the entire workspace. When reading a long document, enable the right-side outline to jump between H1–H6 headings.
 
@@ -27,7 +27,7 @@ The plugin renders in the normal DOM above `.protyle-content`. It looks like it 
 - Shows the directory whenever the current document has child documents or body references; it is no longer limited to empty documents.
 - Renders the real child-document hierarchy in SiYuan document-tree order. References are attached to the note that contains them instead of being flattened to the top level.
 - Temporarily sort the directory by name, created time, or updated time, ascending or descending, from the panel header. Sorting only changes the current view; choose "Document tree order" to restore SiYuan's order, and it resets automatically when you switch documents.
-- Quick directory: press `Ctrl+Alt+D` (or the search icon in the top bar) to open a floating workspace-wide tree in SiYuan sidebar order. It auto-expands and highlights the current document; search spans all notebooks and shows breadcrumbs for duplicates. Click a notebook name to open its root document; the twisty only expands/collapses. Use ↑↓ to move, ←→ to collapse/expand, Enter to open, Esc to close. Rebind it in SiYuan Settings → Shortcuts by searching for “Quick Directory”. Right-click a document row (including search results) for a native-style menu: Copy (five-item submenu for block ref, block URL, Markdown link, human-readable path, and ID), Rename, and Delete.
+- Quick directory: press `Ctrl+Alt+D` (or the search icon in the top bar) to open a floating workspace-wide tree in SiYuan sidebar order. Subsequent opens render instantly from the last known tree while refreshing in the background; it centers the current document on first load and then preserves your expand/collapse and scroll positions. Search spans all notebooks ranked by relevance (exact > prefix > word boundary > substring > fuzzy) with match highlighting and breadcrumbs (notebook rows excluded). Drag document rows directly inside the overlay to move them into another document/notebook or reorder siblings, use ↑↓ to move, ←→ to collapse/expand, Enter to open, Esc to close. Rebind it in SiYuan Settings → Shortcuts by searching for “Quick Directory”. Right-click a document row (including search results) for a native-style menu: Copy (five-item submenu for block ref, block URL, Markdown link, human-readable path, and ID), Rename, and Delete.
 - Pin a document to the top of its current level with the pin button next to the title; pinned rows stay above newly added siblings and can be unpinned.
 - Show each document's #tags: a single tag stays on the right side of the row, while multiple tags wrap below the title on the left.
 - Custom reading-marker colors: each marker row in settings has a color picker (any `#rrggbb`); lit badges and toolbar filter counts follow the chosen color, with a ↺ button to restore the row's default.
@@ -55,8 +55,9 @@ I also maintain [QuickAdd](https://github.com/chenrongchaogiveme/siyuan-quickadd
 `index.js` is a build artifact, not the hand-written entry point. The source is split by responsibility:
 
 - `src/api.js`: SiYuan kernel APIs
-- `src/workspace.js`: workspace-wide tree building, `sort.json` ordering, and current-document lookup
-- `src/overlay.js`: quick-directory overlay (tree expansion, search, keyboard handling)
+- `src/workspace.js`: workspace-wide tree building, `sort.json` ordering, current-document lookup, and relevance-scored search
+- `src/overlay.js`: quick-directory overlay (tree expansion, highlighted search, drag-and-drop move, keyboard handling)
+- `src/forest-move.js`: drop-target validation and optimistic local tree updates for Quick Directory drag-and-drop
 - `src/outline.js`: right-side heading outline (H1–H6 levels, scroll/cursor following, jump and collapse)
 - `src/dialog-guard.js`: hides the right-side outline while SiYuan dialogs are open and restores it after they close
 - `src/tree.js`: document tree building, pin sorting, tag merging, reference merging, and signatures
@@ -125,6 +126,16 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Changelog
 
 Newest version first.
+
+### 1.7.2
+
+- Added: drag-and-drop document moving directly inside Quick Directory (`Ctrl+Alt+D`) — drop onto the middle of a row to move into that child document (or a notebook row to move into the notebook root), or near the top/bottom edge of a non-search document row to reorder siblings. Respects the move confirmation dialog and "Do not ask again" setting; modal dialogs sit above the overlay and trap Esc/arrow keys so they never act on the tree behind them.
+- Improved: Quick Directory search now ranks results by relevance (title exact match, prefix, word boundary, and substring first, then path matches and fuzzy character-subsequence matching), supports multi-token queries separated by spaces, and highlights matched text. Ranking now sorts all matching workspace documents before taking the top 400 (previously early-exit traversal could miss exact matches deeper in the tree), and notebook rows no longer appear in search results.
+- Improved: reopening Quick Directory is instant — it renders immediately from the last known tree and centers the current document, then swaps in fresh data in the background while preserving your expanded branches and selected row.
+- Fixed: scrolling away to another branch (or collapsing the current document's branch) and then dragging/moving, deleting, or triggering a background/follow-up refresh no longer yanks the viewport back to the current document or re-expands branches you collapsed. Keyboard ↑↓ movement still scrolls the active row into view, and typing in search resets scroll to the top.
+- Improved: the Rename dialog now selects the full current title on open so you can type the new name immediately. While any SiYuan dialog is open (rename, move/delete confirmation, etc.), Esc and arrow keys go only to that dialog instead of closing or driving the Quick Directory behind it.
+- Improved: deleted rows are protected from reappearing by confirmation count rather than a fixed time window — optimistic filters are cleared only after the file tree confirms deletion and two consecutive workspace loads omit the document, eliminating ghost rows caused by slow SQL indexing on reopen.
+- Styling: slightly smaller inline reference lines above the document body ("References" / "Referenced by" at 10px, label weight 500, and a compact 18px-tall `+N` button) so reference rows take less visual attention. Pure CSS change with no layout structure or interaction changes.
 
 ### 1.7.1
 

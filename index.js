@@ -2608,6 +2608,351 @@ var DirectoryPanel = class {
 // src/overlay.js
 var import_siyuan4 = require("siyuan");
 
+// src/forest-move.js
+var DROP_POSITIONS = /* @__PURE__ */ new Set(["before", "inside", "after"]);
+function hasOwn(target, key) {
+  return Object.prototype.hasOwnProperty.call(target, key);
+}
+function keyOf(node) {
+  if (!node) {
+    return "";
+  }
+  const key = text(node.key);
+  if (key) {
+    return key;
+  }
+  return node.isNotebook ? "box:" + text(node.id) : text(node.id);
+}
+function matchesNodeId(node, id) {
+  if (!node) {
+    return false;
+  }
+  if (text(node.id) === id) {
+    return true;
+  }
+  return Boolean(node.isNotebook) && text(node.key) === "box:" + id;
+}
+function normalizeHPath2(value) {
+  const path = text(value).replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
+  return path ? "/" + path : "/";
+}
+function joinHPath(base, title) {
+  const prefix = normalizeHPath2(base);
+  const segment = text(title).replace(/^\/+|\/+$/g, "");
+  if (!segment) {
+    return prefix;
+  }
+  return normalizeHPath2(prefix + "/" + segment);
+}
+function countSegments(hpath) {
+  const path = normalizeHPath2(hpath);
+  return path === "/" ? 0 : path.split("/").filter(Boolean).length;
+}
+function nodeHPath(node, parentNode) {
+  if (!node) {
+    return "/";
+  }
+  if (node.isNotebook) {
+    return "/";
+  }
+  const raw = normalizeHPath2(node.hpath);
+  if (raw !== "/") {
+    return raw;
+  }
+  const parentHPath = text(node.parentPath) || (parentNode && !parentNode.isNotebook ? nodeHPath(parentNode) : "");
+  return joinHPath(parentHPath || "/", node.title);
+}
+function findForestNode(forest, id) {
+  const target = text(id);
+  if (!target) {
+    return null;
+  }
+  const list = Array.isArray(forest) ? forest : [];
+  for (const node of list) {
+    if (!node) {
+      continue;
+    }
+    if (matchesNodeId(node, target)) {
+      return node;
+    }
+    const found = findForestNode(node.children, target);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+function findInChildren(parent, target, boxId) {
+  const children = Array.isArray(parent.children) ? parent.children : [];
+  for (let index = 0; index < children.length; index += 1) {
+    const node = children[index];
+    if (!node) {
+      continue;
+    }
+    if (matchesNodeId(node, target)) {
+      return { parentList: children, index, parentNode: parent, boxId };
+    }
+    const nextBoxId = node.isNotebook ? text(node.id) : boxId;
+    const found = findInChildren(node, target, nextBoxId);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+function findForestParentList(forest, id) {
+  const target = text(id);
+  const missing = { parentList: null, index: -1, parentNode: null, boxId: "" };
+  if (!target) {
+    return missing;
+  }
+  const list = Array.isArray(forest) ? forest : [];
+  for (let index = 0; index < list.length; index += 1) {
+    const node = list[index];
+    if (!node) {
+      continue;
+    }
+    if (matchesNodeId(node, target)) {
+      return {
+        parentList: list,
+        index,
+        parentNode: null,
+        boxId: node.isNotebook ? "" : text(node.box)
+      };
+    }
+    const found = findInChildren(node, target, node.isNotebook ? text(node.id) : text(node.box));
+    if (found) {
+      return found;
+    }
+  }
+  return missing;
+}
+function isInSubtree(root, candidate) {
+  const targetId = text(candidate.id);
+  const visit = (node) => {
+    const children = Array.isArray(node.children) ? node.children : [];
+    for (const child of children) {
+      if (!child) {
+        continue;
+      }
+      if (child === candidate) {
+        return true;
+      }
+      if (targetId && text(child.id) === targetId && Boolean(child.isNotebook) === Boolean(candidate.isNotebook)) {
+        return true;
+      }
+      if (visit(child)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  return visit(root);
+}
+function evaluateForestDrop(forest, sourceId, targetId, position) {
+  if (!DROP_POSITIONS.has(position)) {
+    return { ok: false, reason: "invalid-position" };
+  }
+  const sourceKey = text(sourceId);
+  const targetKey = text(targetId);
+  const source = findForestNode(forest, sourceKey);
+  if (!sourceKey || !source || sourceKey === targetKey) {
+    return { ok: false, reason: "self-or-missing" };
+  }
+  const target = findForestNode(forest, targetKey);
+  if (!target) {
+    return { ok: false, reason: "target-missing" };
+  }
+  if (source.isNotebook) {
+    return { ok: false, reason: "source-is-notebook" };
+  }
+  if (target.isNotebook && position !== "inside") {
+    return { ok: false, reason: "notebook-position" };
+  }
+  if (isInSubtree(source, target)) {
+    return { ok: false, reason: "cycle" };
+  }
+  if (position !== "inside") {
+    const sourceLoc = findForestParentList(forest, sourceKey);
+    const targetLoc = findForestParentList(forest, targetKey);
+    if (!sourceLoc.parentList || !targetLoc.parentList || sourceLoc.boxId !== targetLoc.boxId) {
+      return { ok: false, reason: "cross-notebook" };
+    }
+  }
+  return { ok: true, reason: "ok" };
+}
+function moveTargetApiId(forest, targetId, position) {
+  if (!DROP_POSITIONS.has(position)) {
+    return "";
+  }
+  const target = findForestNode(forest, text(targetId));
+  if (!target) {
+    return "";
+  }
+  if (target.isNotebook && position !== "inside") {
+    return "";
+  }
+  const id = text(target.id);
+  if (id) {
+    return id;
+  }
+  const key = text(target.key);
+  return target.isNotebook && key.startsWith("box:") ? key.slice(4) : key;
+}
+function removeDocFromList(list, id) {
+  let changed = false;
+  const next = [];
+  for (const node of list) {
+    if (!node) {
+      next.push(node);
+      continue;
+    }
+    if (!node.isNotebook && text(node.id) === id) {
+      changed = true;
+      continue;
+    }
+    if (Array.isArray(node.children) && node.children.length) {
+      const children = removeDocFromList(node.children, id);
+      if (children !== node.children) {
+        changed = true;
+        next.push({ ...node, children });
+        continue;
+      }
+    }
+    next.push(node);
+  }
+  return changed ? next : list;
+}
+function insertIntoList(list, destList, index, item) {
+  if (list === destList) {
+    const next2 = list.slice();
+    next2.splice(index, 0, item);
+    return next2;
+  }
+  let changed = false;
+  const next = list.map((node) => {
+    if (!node || !Array.isArray(node.children)) {
+      return node;
+    }
+    const children = insertIntoList(node.children, destList, index, item);
+    if (children !== node.children) {
+      changed = true;
+      return { ...node, children };
+    }
+    return node;
+  });
+  return changed ? next : list;
+}
+function rewriteSubtree(node, parentHPath, parentPath2, boxId, parentKey) {
+  const hpath = joinHPath(parentHPath, node.title);
+  const depth = countSegments(hpath);
+  const ownKey = keyOf(node);
+  const childParentPath = hpath === "/" ? "" : hpath;
+  const prevChildren = Array.isArray(node.children) ? node.children : [];
+  let childrenChanged = false;
+  const nextChildren = prevChildren.map((child) => {
+    if (!child || child.isNotebook) {
+      return child;
+    }
+    const next = rewriteSubtree(child, hpath, childParentPath, boxId, ownKey);
+    if (next !== child) {
+      childrenChanged = true;
+    }
+    return next;
+  });
+  const patch = {};
+  if (text(node.box) !== boxId) {
+    patch.box = boxId;
+  }
+  if (node.parentPath !== parentPath2) {
+    patch.parentPath = parentPath2;
+  }
+  if (node.hpath !== hpath) {
+    patch.hpath = hpath;
+  }
+  if (hasOwn(node, "depth") && node.depth !== depth) {
+    patch.depth = depth;
+  }
+  if (hasOwn(node, "parentKey") && node.parentKey !== parentKey) {
+    patch.parentKey = parentKey;
+  }
+  if (childrenChanged) {
+    patch.children = nextChildren;
+  }
+  return Object.keys(patch).length ? { ...node, ...patch } : node;
+}
+function applyForestMove(forest, sourceId, targetId, position) {
+  const list = Array.isArray(forest) ? forest : [];
+  if (!evaluateForestDrop(list, sourceId, targetId, position).ok) {
+    return forest;
+  }
+  const sourceKey = text(sourceId);
+  const targetKey = text(targetId);
+  const sourceLoc = findForestParentList(list, sourceKey);
+  const targetLoc = findForestParentList(list, targetKey);
+  if (!sourceLoc.parentList || !targetLoc.parentList) {
+    return forest;
+  }
+  const sourceNode = sourceLoc.parentList[sourceLoc.index];
+  const targetNode = targetLoc.parentList[targetLoc.index];
+  if (!sourceNode || !targetNode) {
+    return forest;
+  }
+  if (position === "inside") {
+    const targetChildren = Array.isArray(targetNode.children) ? targetNode.children : [];
+    if (sourceLoc.parentList === targetChildren && sourceLoc.index === targetChildren.length - 1) {
+      return forest;
+    }
+  } else if (sourceLoc.parentList === targetLoc.parentList) {
+    if (position === "before" && sourceLoc.index === targetLoc.index - 1) {
+      return forest;
+    }
+    if (position === "after" && sourceLoc.index === targetLoc.index + 1) {
+      return forest;
+    }
+  }
+  const removedForest = removeDocFromList(list, sourceKey);
+  if (removedForest === list) {
+    return forest;
+  }
+  let newParent;
+  let newParentHPath;
+  let newBoxId;
+  let destList;
+  let destIndex;
+  if (position === "inside") {
+    const targetAfter = findForestNode(removedForest, targetKey);
+    const targetLocAfter = findForestParentList(removedForest, targetKey);
+    if (!targetAfter || !targetLocAfter.parentList) {
+      return forest;
+    }
+    newParent = targetAfter;
+    destList = Array.isArray(targetAfter.children) ? targetAfter.children : [];
+    destIndex = destList.length;
+    if (targetAfter.isNotebook) {
+      newBoxId = text(targetAfter.id);
+      newParentHPath = "/";
+    } else {
+      newBoxId = targetLocAfter.boxId;
+      newParentHPath = nodeHPath(targetAfter, targetLocAfter.parentNode);
+    }
+  } else {
+    const targetLocAfter = findForestParentList(removedForest, targetKey);
+    if (!targetLocAfter.parentList || targetLocAfter.index < 0) {
+      return forest;
+    }
+    newParent = targetLocAfter.parentNode;
+    destList = targetLocAfter.parentList;
+    destIndex = position === "before" ? targetLocAfter.index : targetLocAfter.index + 1;
+    newBoxId = targetLocAfter.boxId;
+    newParentHPath = newParent ? nodeHPath(newParent) : "/";
+  }
+  const parentPath2 = newParentHPath === "/" ? "" : newParentHPath;
+  const moved = rewriteSubtree(sourceNode, newParentHPath, parentPath2, newBoxId, keyOf(newParent));
+  const nextForest = insertIntoList(removedForest, destList, destIndex, moved);
+  return nextForest === removedForest ? forest : nextForest;
+}
+
 // src/overlay-menu.js
 var OVERLAY_COPY_KEYS = [
   "copyBlockRef",
@@ -2878,37 +3223,226 @@ function findAncestorKeys(forest, id) {
   }
   return [];
 }
-function searchWorkspaceRows(forest, query, limit = WORKSPACE_LIMIT) {
-  const keyword = text(query).trim().toLowerCase();
-  const rows = [];
-  if (!keyword) {
-    return rows;
+function fuzzySubsequenceScore(query, target) {
+  let qi = 0;
+  let firstMatch = -1;
+  let prevMatch = -2;
+  let gaps = 0;
+  for (let ti = 0; ti < target.length && qi < query.length; ti++) {
+    if (target[ti] === query[qi]) {
+      if (firstMatch < 0) {
+        firstMatch = ti;
+      } else {
+        gaps += Math.max(0, ti - prevMatch - 1);
+      }
+      prevMatch = ti;
+      qi++;
+    }
   }
+  if (qi < query.length) {
+    return -1;
+  }
+  const spanRatio = query.length / Math.max(1, prevMatch - firstMatch + 1);
+  return Math.max(0, spanRatio - gaps * 0.02 - firstMatch * 0.01);
+}
+function fuzzyUnorderedScore(query, target) {
+  if (!query || !target || query.length > target.length) {
+    return -1;
+  }
+  const counts = /* @__PURE__ */ new Map();
+  for (const ch of query) {
+    counts.set(ch, (counts.get(ch) || 0) + 1);
+  }
+  let need = query.length;
+  let left = 0;
+  let best = Infinity;
+  for (let right = 0; right < target.length; right++) {
+    const ch = target[right];
+    if (counts.has(ch)) {
+      counts.set(ch, counts.get(ch) - 1);
+      if (counts.get(ch) >= 0) {
+        need--;
+      }
+    }
+    while (need === 0) {
+      best = Math.min(best, right - left + 1);
+      const leftChar = target[left];
+      if (counts.has(leftChar)) {
+        counts.set(leftChar, counts.get(leftChar) + 1);
+        if (counts.get(leftChar) > 0) {
+          need++;
+        }
+      }
+      left++;
+    }
+  }
+  if (best === Infinity) {
+    return -1;
+  }
+  return Math.max(0, query.length / best - 0.05);
+}
+var TITLE_SEPARATORS = /* @__PURE__ */ new Set(["-", "_", " ", "	", "/", ".", "\xB7"]);
+function isTitleBoundary(rawTitle, index) {
+  if (index <= 0) {
+    return true;
+  }
+  const prev = rawTitle[index - 1];
+  const current = rawTitle[index];
+  if (TITLE_SEPARATORS.has(prev)) {
+    return true;
+  }
+  const prevLower = prev >= "a" && prev <= "z";
+  const currentUpper = current >= "A" && current <= "Z";
+  return prevLower && currentUpper;
+}
+function titleBoundaryScore(rawTitle, token) {
+  for (let index = 1; index <= rawTitle.length - token.length; index++) {
+    if (!isTitleBoundary(rawTitle, index)) {
+      continue;
+    }
+    if (rawTitle.slice(index, index + token.length).toLowerCase() === token) {
+      const extra = rawTitle.length - index - token.length;
+      return 650 - Math.min(30, extra);
+    }
+  }
+  return -1;
+}
+function hpathSegmentPrefixMatch(hpath, token) {
+  if (!hpath) {
+    return false;
+  }
+  if (token.startsWith("/")) {
+    return hpath.startsWith(token);
+  }
+  return hpath.split("/").some((segment) => segment && segment.startsWith(token));
+}
+function scoreWorkspaceToken(token, rawTitle, lowerTitle, hpath) {
+  if (lowerTitle === token) {
+    return 1e3;
+  }
+  if (lowerTitle.startsWith(token)) {
+    return 800 - Math.min(50, lowerTitle.length - token.length);
+  }
+  const boundaryScore = titleBoundaryScore(rawTitle, token);
+  if (boundaryScore >= 0) {
+    return boundaryScore;
+  }
+  const titleIndex = lowerTitle.indexOf(token);
+  if (titleIndex >= 0) {
+    return 500 - Math.min(80, titleIndex * 2);
+  }
+  if (hpathSegmentPrefixMatch(hpath, token)) {
+    return 400;
+  }
+  const hpathIndex = hpath.indexOf(token);
+  if (hpathIndex >= 0) {
+    return 300 - Math.min(40, hpathIndex);
+  }
+  const titleFuzzy = fuzzySubsequenceScore(token, lowerTitle);
+  if (titleFuzzy >= 0) {
+    return 100 + Math.round(titleFuzzy * 150);
+  }
+  const titleUnordered = fuzzyUnorderedScore(token, lowerTitle);
+  if (titleUnordered >= 0) {
+    return 100 + Math.round(titleUnordered * 100);
+  }
+  for (const segment of hpath.split("/")) {
+    if (!segment) {
+      continue;
+    }
+    const segScore = fuzzySubsequenceScore(token, segment);
+    if (segScore >= 0) {
+      return 50 + Math.round(segScore * 40);
+    }
+  }
+  return -1;
+}
+function scoreWorkspaceMatch(query, title, hpath) {
+  const q = text(query).trim().toLowerCase();
+  if (!q) {
+    return -1;
+  }
+  const rawTitle = text(title).trim();
+  const lowerTitle = rawTitle.toLowerCase();
+  const lowerHpath = text(hpath).trim().toLowerCase();
+  const tokens = q.split(/\s+/).filter(Boolean);
+  if (!tokens.length) {
+    return -1;
+  }
+  if (tokens.length === 1) {
+    return scoreWorkspaceToken(tokens[0], rawTitle, lowerTitle, lowerHpath);
+  }
+  let total = 0;
+  for (const token of tokens) {
+    const score = scoreWorkspaceToken(token, rawTitle, lowerTitle, lowerHpath);
+    if (score < 0) {
+      return -1;
+    }
+    total += score;
+  }
+  if (lowerTitle === tokens.join(" ")) {
+    return 1e3;
+  }
+  return Math.round(total / tokens.length);
+}
+function searchWorkspaceRows(forest, query, limit = WORKSPACE_LIMIT) {
+  const keyword = text(query).trim();
+  if (!keyword) {
+    return [];
+  }
+  const scored = [];
   const walk = (node) => {
-    if (rows.length >= limit) {
+    if (!node) {
       return;
     }
-    if (!node.isNotebook && (node.title.toLowerCase().includes(keyword) || node.hpath.toLowerCase().includes(keyword))) {
-      rows.push({
-        key: node.key,
-        id: node.id,
-        title: node.title,
-        depth: 0,
-        hasChildren: false,
-        expanded: false,
-        isNotebook: false,
-        current: false,
-        sub: breadcrumbOf(node)
-      });
+    if (!node.isNotebook) {
+      const score = scoreWorkspaceMatch(keyword, node.title, node.hpath);
+      if (score >= 0) {
+        scored.push({
+          row: {
+            key: node.key,
+            id: node.id,
+            title: node.title,
+            depth: 0,
+            hasChildren: false,
+            expanded: false,
+            isNotebook: false,
+            current: false,
+            sub: breadcrumbOf(node)
+          },
+          score,
+          order: scored.length
+        });
+      }
     }
-    node.children.forEach(walk);
+    (Array.isArray(node.children) ? node.children : []).forEach(walk);
   };
   (Array.isArray(forest) ? forest : []).forEach(walk);
-  return rows;
+  scored.sort((a, b) => b.score - a.score || a.order - b.order);
+  return scored.slice(0, limit).map((entry) => entry.row);
 }
 
 // src/overlay.js
 var OVERLAY_LIMIT = 400;
+var lastKnownWorkspaceForest = null;
+var lastKnownWorkspaceCurrentId = "";
+function renderHighlightedText(value, query) {
+  const source = text(value);
+  const q = text(query).trim().toLowerCase();
+  if (!q) {
+    return escapeHtml2(source);
+  }
+  const tokens = Array.from(new Set(q.split(/\s+/).filter((t) => t.length >= 1))).filter((token) => source.toLowerCase().includes(token)).sort((a, b) => b.length - a.length);
+  if (!tokens.length) {
+    return escapeHtml2(source);
+  }
+  const pattern = new RegExp(`(${tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  return source.split(pattern).map((part) => {
+    const lower = part.toLowerCase();
+    const hit = tokens.some((token) => lower === token);
+    return hit ? `<mark class="sad-overlay__mark">${escapeHtml2(part)}</mark>` : escapeHtml2(part);
+  }).join("");
+}
 function escapeHtml2(value) {
   return text(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -3046,6 +3580,7 @@ var DirectoryOverlay = class {
     this.pendingRemovals = /* @__PURE__ */ new Map();
     this.pendingRenames = /* @__PURE__ */ new Map();
     this.followupTimer = null;
+    this.dragState = { sourceId: "", targetKey: "", position: "" };
     this.onKeydownBound = (event) => this.onKeydown(event);
   }
   get isOpen() {
@@ -3061,20 +3596,33 @@ var DirectoryOverlay = class {
     if (this.input) {
       this.input.value = "";
     }
+    this.dragState = { sourceId: "", targetKey: "", position: "" };
     this.activeIndex = 0;
-    this.forest = [];
-    this.expanded = /* @__PURE__ */ new Set();
-    this.currentId = "";
-    this.loading = true;
-    this.scrollToCurrent = false;
+    const hadCache = Array.isArray(lastKnownWorkspaceForest) && lastKnownWorkspaceForest.length > 0;
+    if (hadCache) {
+      const currentId = text(context && context.id) || lastKnownWorkspaceCurrentId;
+      this.forest = this.applyPendingToForest(lastKnownWorkspaceForest);
+      this.currentId = currentId;
+      this.loading = false;
+      this.expanded = new Set(findAncestorKeys(this.forest, currentId));
+      this.scrollToCurrent = true;
+      this.applyFilter();
+      this.scope && (this.scope.textContent = this.formatScopeText());
+    } else {
+      this.forest = [];
+      this.expanded = /* @__PURE__ */ new Set();
+      this.currentId = "";
+      this.loading = true;
+      this.scrollToCurrent = false;
+      if (this.scope) {
+        this.scope.textContent = "\u6B63\u5728\u52A0\u8F7D\u2026";
+      }
+      this.applyFilter();
+    }
     if (this.followupTimer) {
       clearTimeout(this.followupTimer);
       this.followupTimer = null;
     }
-    if (this.scope) {
-      this.scope.textContent = "\u6B63\u5728\u52A0\u8F7D\u2026";
-    }
-    this.applyFilter();
     document.addEventListener("keydown", this.onKeydownBound, true);
     window.setTimeout(() => {
       if (this.input) {
@@ -3082,21 +3630,48 @@ var DirectoryOverlay = class {
       }
     }, 0);
   }
+  formatScopeText() {
+    const total = countDocuments(this.forest);
+    return total ? `${total} \u7BC7\u6587\u6863 \xB7 ${this.forest.length} \u4E2A\u7B14\u8BB0\u672C` : "";
+  }
   setWorkspace(forest, currentId) {
-    this.forest = this.applyPendingToForest(Array.isArray(forest) ? forest : []);
-    this.currentId = text(currentId);
+    const incoming = Array.isArray(forest) ? forest : [];
+    if (incoming.length) {
+      lastKnownWorkspaceForest = incoming;
+    }
+    lastKnownWorkspaceCurrentId = text(currentId);
+    const prevActiveKey = this.visible && this.visible[this.activeIndex] ? this.visible[this.activeIndex].key : "";
+    const hadRendered = Boolean(this.forest && this.forest.length && !this.loading);
+    const prevExpanded = new Set(this.expanded || []);
+    this.forest = this.applyPendingToForest(incoming);
+    if (typeof currentId === "string" && currentId) {
+      this.currentId = currentId;
+    }
     this.loading = false;
-    this.expanded = /* @__PURE__ */ new Set();
-    findAncestorKeys(this.forest, this.currentId).forEach((key) => this.expanded.add(key));
-    this.scrollToCurrent = Boolean(this.currentId);
+    if (hadRendered) {
+      this.expanded = prevExpanded;
+      this.scrollToCurrent = false;
+    } else {
+      this.expanded = new Set(findAncestorKeys(this.forest, this.currentId));
+      this.scrollToCurrent = true;
+    }
     if (this.scope) {
-      const total = countDocuments(this.forest);
-      this.scope.textContent = total ? `${total} \u7BC7\u6587\u6863 \xB7 ${this.forest.length} \u4E2A\u7B14\u8BB0\u672C` : "";
+      this.scope.textContent = this.formatScopeText();
     }
     this.applyFilter();
-    const index = this.visible.findIndex((row) => row.current);
-    if (index >= 0) {
-      this.activeIndex = index;
+    if (hadRendered) {
+      const keyIndex = prevActiveKey ? this.visible.findIndex((row) => row.key === prevActiveKey) : -1;
+      if (keyIndex >= 0) {
+        this.activeIndex = keyIndex;
+      } else {
+        this.activeIndex = Math.min(Math.max(0, this.activeIndex), Math.max(0, this.visible.length - 1));
+      }
+      this.renderList();
+    } else {
+      const curIndex = this.visible.findIndex((row) => row.current);
+      if (curIndex >= 0) {
+        this.activeIndex = curIndex;
+      }
       this.renderList();
     }
   }
@@ -3133,7 +3708,7 @@ var DirectoryOverlay = class {
       <span class="sad-overlay__scope"></span>
     </div>
     <div class="sad-overlay__list" role="listbox" aria-label="\u76EE\u5F55\u6587\u6863"></div>
-    <div class="sad-overlay__foot">\u2191\u2193 \u9009\u62E9 \xB7 \u2190\u2192 \u6298\u53E0/\u5C55\u5F00 \xB7 Enter \u6253\u5F00 \xB7 \u70B9\u4E09\u89D2\u6298\u53E0 \xB7 Esc \u5173\u95ED</div>
+    <div class="sad-overlay__foot">\u2191\u2193 \u9009\u62E9 \xB7 \u2190\u2192 \u6298\u53E0/\u5C55\u5F00 \xB7 Enter \u6253\u5F00 \xB7 \u62D6\u62FD\u79FB\u52A8 \xB7 \u53F3\u952E\u66F4\u591A \xB7 Esc \u5173\u95ED</div>
   </div>`;
     wrapper.addEventListener("mousedown", (event) => {
       if (event.target && event.target.closest && event.target.closest("[data-sad-overlay-close]")) {
@@ -3182,24 +3757,66 @@ var DirectoryOverlay = class {
     wrapper.addEventListener("contextmenu", (event) => {
       this.openContextMenu(event);
     });
+    wrapper.addEventListener("dragstart", (event) => this.onDragStart(event));
+    wrapper.addEventListener("dragover", (event) => this.onDragOver(event));
+    wrapper.addEventListener("dragleave", (event) => this.onDragLeave(event));
+    wrapper.addEventListener("drop", (event) => this.onDrop(event));
+    wrapper.addEventListener("dragend", () => this.clearDragVisual());
     this.input = wrapper.querySelector(".sad-overlay__search");
     this.list = wrapper.querySelector(".sad-overlay__list");
     this.scope = wrapper.querySelector(".sad-overlay__scope");
     this.input.addEventListener("input", () => {
       this.query = this.input.value;
       this.activeIndex = 0;
+      if (this.list) {
+        this.list.scrollTop = 0;
+      }
       this.applyFilter();
     });
     document.body.appendChild(wrapper);
     this.element = wrapper;
   }
-  renderList() {
+  captureListAnchor() {
+    if (!this.list || typeof this.list.getBoundingClientRect !== "function") {
+      return null;
+    }
+    const listRect = this.list.getBoundingClientRect();
+    const rows = this.list.querySelectorAll("[data-sad-overlay-row]");
+    for (const el of rows) {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > listRect.top) {
+        return { key: el.getAttribute("data-sad-overlay-row"), offset: rect.top - listRect.top };
+      }
+    }
+    return { key: "", scrollTop: this.list.scrollTop || 0 };
+  }
+  restoreListAnchor(anchor) {
+    if (!this.list || !anchor) {
+      return;
+    }
+    if (anchor.key) {
+      const safe = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(anchor.key) : anchor.key;
+      const el = typeof this.list.querySelector === "function" ? this.list.querySelector(`[data-sad-overlay-row="${safe}"]`) : null;
+      if (el && typeof el.getBoundingClientRect === "function") {
+        const listRect = this.list.getBoundingClientRect();
+        this.list.scrollTop += el.getBoundingClientRect().top - listRect.top - anchor.offset;
+        return;
+      }
+    }
+    if (typeof anchor.scrollTop === "number") {
+      this.list.scrollTop = anchor.scrollTop;
+    }
+  }
+  renderList(options = {}) {
     if (!this.list) {
       return;
     }
+    const keepAnchor = options.preserveScroll !== false && !this.scrollToCurrent;
+    const anchor = keepAnchor ? this.captureListAnchor() : null;
     if (!this.visible.length) {
       const empty = this.loading ? "\u6B63\u5728\u52A0\u8F7D\u2026" : this.forest.length ? "\u6CA1\u6709\u5339\u914D\u7684\u6587\u6863" : "\u6CA1\u6709\u53EF\u663E\u793A\u7684\u6587\u6863";
       this.list.innerHTML = '<div class="sad-overlay__empty">' + empty + "</div>";
+      if (anchor) this.restoreListAnchor(anchor);
       return;
     }
     this.list.innerHTML = this.visible.map((row, index) => {
@@ -3216,17 +3833,213 @@ var DirectoryOverlay = class {
       const twisty = row.hasChildren ? row.expanded ? "\u25BE" : "\u25B8" : "";
       const sub = row.sub ? `<span class="sad-overlay__sub">${escapeHtml2(row.sub)}</span>` : "";
       const badge = row.current ? '<span class="sad-overlay__badge">\u5F53\u524D</span>' : "";
+      const draggable = !row.isNotebook && row.id ? ' draggable="true"' : "";
+      const titleHtml = row.isNotebook ? escapeHtml2(row.title) : renderHighlightedText(row.title, this.query);
       return `
-    <button class="${classes.join(" ")}" type="button" role="option" aria-selected="${index === this.activeIndex}" data-sad-overlay-row="${escapeHtml2(row.key)}" style="padding-left:${8 + row.depth * 16}px">
+    <button class="${classes.join(" ")}" type="button" role="option"${draggable} aria-selected="${index === this.activeIndex}" data-sad-overlay-row="${escapeHtml2(row.key)}" style="padding-left:${8 + row.depth * 16}px">
       <span class="sad-overlay__twisty"${row.hasChildren ? ` data-sad-overlay-toggle="${escapeHtml2(row.key)}"` : ""}>${twisty}</span>
       <span class="sad-overlay__body">
-        <span class="sad-overlay__title">${escapeHtml2(row.title)}</span>
+        <span class="sad-overlay__title">${titleHtml}</span>
         ${sub}
       </span>
       ${badge}
     </button>`;
     }).join("");
-    this.scrollActive();
+    if (this.scrollToCurrent || options.preserveScroll === false) {
+      this.scrollActive();
+    } else if (anchor) {
+      this.restoreListAnchor(anchor);
+    }
+  }
+  rowDataFromElement(rowEl) {
+    if (!rowEl) {
+      return null;
+    }
+    const key = rowEl.getAttribute("data-sad-overlay-row");
+    return this.visible.find((row) => row.key === key) || null;
+  }
+  dropPositionForTarget(row, rowEl, event) {
+    if (!row) {
+      return "";
+    }
+    if (row.isNotebook || this.query.trim()) {
+      return "inside";
+    }
+    const rect = rowEl.getBoundingClientRect();
+    const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5;
+    if (ratio < 0.3) {
+      return "before";
+    }
+    if (ratio > 0.7) {
+      return "after";
+    }
+    return "inside";
+  }
+  clearDragVisual() {
+    this.dragState = { sourceId: "", targetKey: "", position: "" };
+    if (this.list && typeof this.list.querySelectorAll === "function") {
+      this.list.querySelectorAll(".is-dragging, .is-drop-inside, .is-drop-before, .is-drop-after").forEach((el) => {
+        el.classList.remove("is-dragging", "is-drop-inside", "is-drop-before", "is-drop-after");
+      });
+    }
+  }
+  onDragStart(event) {
+    const target = event.target;
+    const rowEl = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+    const row = this.rowDataFromElement(rowEl);
+    if (!row || row.isNotebook || !row.id || this.loading) {
+      event.preventDefault();
+      return;
+    }
+    if (!this.dragState || !this.dragState.sourceId || this.dragState.sourceId !== row.id) {
+      this.clearDragVisual();
+    }
+    this.dragState = { sourceId: row.id, targetKey: "", position: "" };
+    rowEl.classList.add("is-dragging");
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("text/plain", row.id);
+    }
+  }
+  onDragOver(event) {
+    const sourceId = this.dragState && this.dragState.sourceId || "";
+    if (!sourceId) {
+      return;
+    }
+    const target = event.target;
+    const rowEl = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+    const row = this.rowDataFromElement(rowEl);
+    if (!rowEl || !row) {
+      this.clearDropTargetClasses();
+      return;
+    }
+    const position = this.dropPositionForTarget(row, rowEl, event);
+    const check = evaluateForestDrop(this.forest, sourceId, row.id, position);
+    if (!check || !check.ok) {
+      this.clearDropTargetClasses();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "none";
+      }
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = "move";
+    }
+    this.clearDropTargetClasses();
+    this.dragState.targetKey = row.key;
+    this.dragState.position = position;
+    rowEl.classList.add(`is-drop-${position}`);
+  }
+  clearDropTargetClasses() {
+    if (this.dragState) {
+      this.dragState.targetKey = "";
+      this.dragState.position = "";
+    }
+    if (this.list && typeof this.list.querySelectorAll === "function") {
+      this.list.querySelectorAll(".is-drop-inside, .is-drop-before, .is-drop-after").forEach((el) => {
+        el.classList.remove("is-drop-inside", "is-drop-before", "is-drop-after");
+      });
+    }
+  }
+  onDragLeave(event) {
+    const target = event.target;
+    const rowEl = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+    if (!rowEl) {
+      return;
+    }
+    if (event.relatedTarget && rowEl.contains(event.relatedTarget)) {
+      return;
+    }
+    if (this.dragState && rowEl.getAttribute("data-sad-overlay-row") === this.dragState.targetKey) {
+      this.clearDropTargetClasses();
+    }
+  }
+  onDrop(event) {
+    const sourceId = this.dragState && this.dragState.sourceId || "";
+    if (!sourceId) {
+      return;
+    }
+    const target = event.target;
+    const rowEl = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+    const row = this.rowDataFromElement(rowEl);
+    const position = this.dragState && this.dragState.position || this.dropPositionForTarget(row, rowEl, event);
+    this.clearDragVisual();
+    if (!rowEl || !row) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.requestMoveDocument(sourceId, row.id, position);
+  }
+  async requestMoveDocument(sourceId, targetId, position) {
+    const check = evaluateForestDrop(this.forest, sourceId, targetId, position);
+    if (!check || !check.ok) {
+      return false;
+    }
+    const source = findForestNode(this.forest, sourceId);
+    const target = findForestNode(this.forest, targetId);
+    if (!source || !target) {
+      return false;
+    }
+    const relation = position === "inside" ? "\u5185\uFF0C\u4F5C\u4E3A\u5B83\u7684\u5B50\u6587\u6863" : position === "before" ? "\u4E0A\u65B9\uFF08\u540C\u4E00\u5C42\u7EA7\uFF09" : "\u4E0B\u65B9\uFF08\u540C\u4E00\u5C42\u7EA7\uFF09";
+    const confirmConfig = this.plugin && this.plugin.config || {};
+    if (confirmConfig.confirmMove === false) {
+      return this.performMoveDocument(source, target, position, relation);
+    }
+    return new Promise((resolve) => {
+      const dialog = showMoveConfirm({
+        sourceTitle: source.title,
+        targetTitle: target.title,
+        relation
+      }, async ({ dontAsk } = {}) => {
+        try {
+          if (dontAsk && this.plugin && typeof this.plugin.updateConfig === "function") {
+            await this.plugin.updateConfig({ ...this.plugin.config, confirmMove: false });
+          }
+          const moved = await this.performMoveDocument(source, target, position, relation);
+          resolve(moved);
+        } catch (error) {
+          resolve(false);
+        }
+      });
+      raiseDialogAboveOverlay(dialog);
+      const cancel = dialog && dialog.element ? dialog.element.querySelector("[data-sad-move-cancel]") : null;
+      if (cancel) {
+        cancel.addEventListener("click", () => resolve(false));
+      }
+    });
+  }
+  async performMoveDocument(source, target, position, relation) {
+    try {
+      if (position === "inside") {
+        const toID = moveTargetApiId(this.forest, target.id, "inside") || target.id;
+        await moveDocsByID([source.id], toID);
+      } else {
+        const result = await reorderDocs([source.id], target.id, position);
+        if (result && result.changed === false) {
+          (0, import_siyuan4.showMessage)(result.conflict ? "\u540C\u7EA7\u6392\u5E8F\u5B58\u5728\u81EA\u5B9A\u4E49\u6392\u5E8F\u51B2\u7A81\uFF0C\u8BF7\u5148\u5728\u601D\u6E90\u6587\u6863\u6811\u4E2D\u8C03\u6574\u6392\u5E8F" : "\u76EE\u5F55\u987A\u5E8F\u6CA1\u6709\u53D8\u5316");
+          return false;
+        }
+      }
+      this.forest = applyForestMove(this.forest, source.id, target.id, position);
+      if (this.plugin && this.plugin.workspaceForest) {
+        this.plugin.workspaceForest = null;
+        this.plugin.workspaceForestAt = 0;
+      }
+      if (position === "inside") {
+        this.expanded.add(target.isNotebook ? target.key : target.id);
+      }
+      this.applyFilter();
+      (0, import_siyuan4.showMessage)(`\u5DF2\u5C06\u300C${source.title}\u300D\u79FB\u52A8\u5230\u300C${target.title}\u300D${relation}`);
+      this.scheduleFollowupRefresh();
+      return true;
+    } catch (error) {
+      console.error("[siyuan-auto-directory] \u79FB\u52A8\u6587\u6863\u5931\u8D25", error);
+      (0, import_siyuan4.showMessage)("\u79FB\u52A8\u6587\u6863\u5931\u8D25\uFF1A" + (error && error.message ? error.message : String(error)));
+      return false;
+    }
   }
   toggle(key) {
     const target = text(key);
@@ -3253,7 +4066,7 @@ var DirectoryOverlay = class {
     const next = this.activeIndex + delta;
     this.activeIndex = Math.max(0, Math.min(this.visible.length - 1, next));
     this.syncActive();
-    this.scrollActive();
+    this.renderList({ preserveScroll: false });
   }
   syncActive() {
     if (!this.list) {
@@ -3267,20 +4080,25 @@ var DirectoryOverlay = class {
     });
   }
   scrollActive() {
-    if (!this.list) {
+    if (!this.list || typeof this.list.getBoundingClientRect !== "function") {
       return;
     }
-    if (this.scrollToCurrent) {
-      const current = this.list.querySelector(".is-current");
-      this.scrollToCurrent = false;
-      if (current && typeof current.scrollIntoView === "function") {
-        current.scrollIntoView({ block: "center" });
-        return;
-      }
+    const center = this.scrollToCurrent;
+    this.scrollToCurrent = false;
+    const target = center && this.list.querySelector(".is-current") || this.list.querySelector(".is-active");
+    if (!target || typeof target.getBoundingClientRect !== "function") {
+      return;
     }
-    const active = this.list.querySelector(".is-active");
-    if (active && typeof active.scrollIntoView === "function") {
-      active.scrollIntoView({ block: "nearest" });
+    const listRect = this.list.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    if (center) {
+      this.list.scrollTop += rect.top - listRect.top - (this.list.clientHeight - rect.height) / 2;
+      return;
+    }
+    if (rect.top < listRect.top) {
+      this.list.scrollTop += rect.top - listRect.top;
+    } else if (rect.bottom > listRect.bottom) {
+      this.list.scrollTop += rect.bottom - listRect.bottom;
     }
   }
   expandActive(expand) {
@@ -3483,11 +4301,25 @@ var DirectoryOverlay = class {
           }
         });
       }
-      if (input) {
+      const focusRenameInput = () => {
+        if (!input) {
+          return;
+        }
         input.focus();
         if (typeof input.select === "function") {
-          input.select();
+          try {
+            input.select();
+          } catch {
+          }
         }
+      };
+      focusRenameInput();
+      if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+        window.setTimeout(() => {
+          if (input && input.isConnected) {
+            focusRenameInput();
+          }
+        }, 60);
       }
       return dialog;
     })();
@@ -3526,22 +4358,17 @@ var DirectoryOverlay = class {
     }
   }
   applyPendingToForest(inputForest) {
-    const now = Date.now();
     let forest = Array.isArray(inputForest) ? inputForest : [];
     if (this.pendingRemovals) {
-      for (const [id, at] of Array.from(this.pendingRemovals.entries())) {
-        if (now - at > 3e4) {
-          this.pendingRemovals.delete(id);
-          continue;
-        }
+      for (const id of this.pendingRemovals.keys()) {
         if (findNodeInForest(forest, id)) {
           forest = removeNodeFromForest(forest, id);
         }
       }
     }
     if (this.pendingRenames) {
-      for (const [id, entry] of Array.from(this.pendingRenames.entries())) {
-        if (now - entry.at > 1e4) {
+      for (const [id, entry] of this.pendingRenames.entries()) {
+        if (Date.now() - entry.at > 1e4) {
           this.pendingRenames.delete(id);
           continue;
         }
@@ -3610,23 +4437,28 @@ var DirectoryOverlay = class {
     const pendingRemovals = this.pendingRemovals;
     const pendingRenames = this.pendingRenames;
     let needFollowup = false;
-    for (const [id, at] of Array.from(pendingRemovals.entries())) {
-      const existsInLoaded = Boolean(findNodeInForest(forest, id));
-      if (now - at > 3e4) {
-        pendingRemovals.delete(id);
-        continue;
-      }
+    for (const [id, state] of Array.from(pendingRemovals.entries())) {
+      const st = typeof state === "object" && state ? state : { at: Number(state) || Date.now(), confirmed: 0 };
+      pendingRemovals.set(id, st);
       try {
         const check = await (0, import_siyuan4.fetchSyncPost)("/api/filetree/getPathByID", { id }, void 0, false);
         if (check && check.code === 0 && check.data && check.data.path) {
           pendingRemovals.delete(id);
           (0, import_siyuan4.showMessage)("\u5220\u9664\u672A\u751F\u6548\uFF0C\u6587\u6863\u4ECD\u5B58\u5728\uFF1A" + id);
-        } else if (existsInLoaded) {
+          continue;
+        }
+        if (findNodeInForest(forest, id)) {
           forest = removeNodeFromForest(forest, id);
+          st.confirmed = 0;
           needFollowup = true;
+        } else {
+          st.confirmed = (st.confirmed || 0) + 1;
+          if (st.confirmed >= 2) {
+            pendingRemovals.delete(id);
+          }
         }
       } catch {
-        if (existsInLoaded) {
+        if (findNodeInForest(forest, id)) {
           forest = removeNodeFromForest(forest, id);
           needFollowup = true;
         }
@@ -3710,7 +4542,6 @@ var DirectoryOverlay = class {
     const query = this.query;
     const expanded = new Set(this.expanded || []);
     const prevActiveKey = this.visible && this.visible[this.activeIndex] ? this.visible[this.activeIndex].key : "";
-    findAncestorKeys(forest, this.currentId).forEach((key) => expanded.add(key));
     this.forest = this.applyPendingToForest(forest);
     if (this.currentId && !findNodeInForest(this.forest, this.currentId)) {
       this.currentId = "";
@@ -3718,6 +4549,9 @@ var DirectoryOverlay = class {
     this.loading = false;
     this.expanded = expanded;
     this.scrollToCurrent = false;
+    if (this.forest.length) {
+      lastKnownWorkspaceForest = this.forest;
+    }
     if (this.scope) {
       const total = countDocuments(this.forest);
       this.scope.textContent = total ? `${total} \u7BC7\u6587\u6863 \xB7 ${this.forest.length} \u4E2A\u7B14\u8BB0\u672C` : "";
@@ -3767,10 +4601,19 @@ var DirectoryOverlay = class {
     if (!this.isOpen) {
       return;
     }
-    if (typeof document !== "undefined" && document.querySelector) {
-      const visibleDialog = document.querySelector(".b3-dialog--open, [data-key]");
-      if (visibleDialog && !(this.element && this.element.contains(visibleDialog))) {
-        return;
+    if (typeof document !== "undefined" && typeof document.querySelectorAll === "function") {
+      const dialogs = document.querySelectorAll(".b3-dialog, .b3-text-field__mask");
+      for (let i = 0; i < dialogs.length; i += 1) {
+        const d = dialogs[i];
+        if (d.classList && (d.classList.contains("fn__none") || d.getAttribute("data-dialog-closing") === "true")) {
+          continue;
+        }
+        if (this.element && d === this.element) {
+          continue;
+        }
+        if (typeof d.getClientRects === "function" && d.getClientRects().length > 0) {
+          return;
+        }
       }
     }
     if (event.isComposing) {
@@ -3819,6 +4662,7 @@ var DirectoryOverlay = class {
   }
   close() {
     document.removeEventListener("keydown", this.onKeydownBound, true);
+    this.clearDragVisual();
     if (this.followupTimer) {
       clearTimeout(this.followupTimer);
       this.followupTimer = null;

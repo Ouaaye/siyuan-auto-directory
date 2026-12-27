@@ -606,17 +606,17 @@
   flex-wrap: wrap;
   align-items: center;
   min-width: 0;
-  gap: 4px 9px;
-  padding: 0 2px 2px;
+  gap: 3px 7px;
+  padding: 0 2px 1px;
   color: var(--sad-muted);
-  font-size: 11.5px;
-  line-height: 1.55;
+  font-size: 10px;
+  line-height: 1.45;
 }
 
 .siyuan-auto-directory__ref-label {
   flex: 0 0 auto;
   color: var(--sad-accent);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: .01em;
 }
 
@@ -655,16 +655,16 @@
 
 .siyuan-auto-directory__ref-more {
   flex: 0 0 auto;
-  min-width: 24px;
-  height: 20px;
-  padding: 0 7px;
+  min-width: 22px;
+  height: 18px;
+  padding: 0 6px;
   border: 1px solid color-mix(in srgb, var(--sad-accent) 30%, var(--sad-border));
   border-radius: 999px;
   background: color-mix(in srgb, var(--sad-accent) 7%, transparent);
   color: var(--sad-accent);
   font: inherit;
-  font-size: 10.5px;
-  line-height: 18px;
+  font-size: 9.5px;
+  line-height: 16px;
   cursor: pointer;
 }
 
@@ -1131,6 +1131,34 @@
 
 .sad-overlay__row.is-active {
   background: var(--b3-list-hover, rgba(127, 145, 170, .18));
+}
+
+.sad-overlay__row[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.sad-overlay__row.is-dragging {
+  opacity: .42;
+}
+
+.sad-overlay__row.is-drop-inside {
+  background: var(--sad-accent-soft, rgba(91, 156, 246, .14));
+  box-shadow: inset 0 0 0 1.5px var(--sad-accent, #5b9cf6);
+}
+
+.sad-overlay__row.is-drop-before {
+  box-shadow: inset 0 2.5px 0 0 var(--sad-accent, #5b9cf6);
+}
+
+.sad-overlay__row.is-drop-after {
+  box-shadow: inset 0 -2.5px 0 0 var(--sad-accent, #5b9cf6);
+}
+
+.sad-overlay__mark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--sad-accent, #5b9cf6) 28%, transparent);
+  color: inherit;
+  font-weight: 600;
 }
 
 .sad-overlay__twisty {
