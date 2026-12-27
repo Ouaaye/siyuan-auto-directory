@@ -2,7 +2,7 @@ English | [中文](https://github.com/Ouaaye/siyuan-auto-directory/blob/main/REA
 
 # Auto Directory
 
-Version `1.7.0` · Requires SiYuan `3.8.0+`
+Version `1.7.1` · Requires SiYuan `3.8.0+`
 
 Auto Directory is a SiYuan plugin. Open a note to browse its child documents and references above the document body. To find another note, press `Ctrl+Alt+D` to open Quick Directory for the entire workspace. When reading a long document, enable the right-side outline to jump between H1–H6 headings.
 
@@ -125,6 +125,11 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Changelog
 
 Newest version first.
+
+### 1.7.1
+
+- Fixed: after confirming Delete or Rename in Quick Directory, the row now disappears or shows the new title in the same render tick once the kernel call succeeds, instead of waiting for the full workspace refresh. Deleting the currently viewed document also clears the stale "Current" badge, and search text is preserved.
+- Background alignment now refreshes the editor directory and the Quick Directory forest in parallel; a slow or failing editor directory refresh no longer blocks Quick Directory. A follow-up refresh catches up once SiYuan's SQL title index settles after a rename.
 
 ### 1.7.0
 

@@ -49,6 +49,99 @@ export function filterRows(rows, query) {
     return list.filter((row) => row.title.toLowerCase().includes(keyword) || row.hpath.toLowerCase().includes(keyword));
 }
 
+export function findNodeInForest(forest, id) {
+    const target = text(id);
+    if (!target) {
+        return null;
+    }
+    const list = Array.isArray(forest) ? forest : [];
+    for (const node of list) {
+        if (!node) {
+            continue;
+        }
+        if (!node.isNotebook && text(node.id) === target) {
+            return node;
+        }
+        const found = findNodeInForest(node.children, target);
+        if (found) {
+            return found;
+        }
+    }
+    return null;
+}
+
+export function collectSubtreeIds(node, ids = []) {
+    if (!node) {
+        return ids;
+    }
+    if (!node.isNotebook && node.id) {
+        ids.push(text(node.id));
+    }
+    (Array.isArray(node.children) ? node.children : []).forEach((child) => collectSubtreeIds(child, ids));
+    return ids;
+}
+
+// 纯函数：返回剔除目标文档子树后的新森林，不修改原数组/节点（避免污染 plugin.workspaceForest 缓存）。
+export function removeNodeFromForest(forest, id) {
+    const target = text(id);
+    const list = Array.isArray(forest) ? forest : [];
+    if (!target) {
+        return list.slice();
+    }
+    let changed = false;
+    const next = [];
+    for (const node of list) {
+        if (!node) {
+            continue;
+        }
+        if (!node.isNotebook && text(node.id) === target) {
+            changed = true;
+            continue;
+        }
+        const prevChildren = Array.isArray(node.children) ? node.children : [];
+        const children = removeNodeFromForest(prevChildren, target);
+        const childChanged = children.length !== prevChildren.length
+            || children.some((child, index) => child !== prevChildren[index]);
+        if (childChanged) {
+            changed = true;
+            next.push({...node, children});
+        } else {
+            next.push(node);
+        }
+    }
+    return changed ? next : list;
+}
+
+// 纯函数：返回更新目标文档标题后的新森林，保持子树引用不变。
+export function renameNodeInForest(forest, id, title) {
+    const target = text(id);
+    const nextTitle = text(title);
+    const list = Array.isArray(forest) ? forest : [];
+    if (!target || !nextTitle) {
+        return list.slice();
+    }
+    let changed = false;
+    const next = list.map((node) => {
+        if (!node) {
+            return node;
+        }
+        if (!node.isNotebook && text(node.id) === target) {
+            changed = true;
+            return {...node, title: nextTitle};
+        }
+        const prevChildren = Array.isArray(node.children) ? node.children : [];
+        const children = renameNodeInForest(prevChildren, target, nextTitle);
+        const childChanged = children.some((child, index) => child !== prevChildren[index])
+            || children.length !== prevChildren.length;
+        if (childChanged) {
+            changed = true;
+            return {...node, children};
+        }
+        return node;
+    });
+    return changed ? next : list.slice();
+}
+
 export function collectVisibleRows(forest, expanded, currentId) {
     const rows = [];
     const walk = (nodes, depth) => {
@@ -96,6 +189,9 @@ export class DirectoryOverlay {
         this.loading = false;
         this.scrollToCurrent = false;
         this.previousFocus = null;
+        this.pendingRemovals = new Map();
+        this.pendingRenames = new Map();
+        this.followupTimer = null;
         this.onKeydownBound = (event) => this.onKeydown(event);
     }
 
@@ -119,6 +215,11 @@ export class DirectoryOverlay {
         this.currentId = "";
         this.loading = true;
         this.scrollToCurrent = false;
+        // 保留 pendingRemovals / pendingRenames（30s 兜底过期机制），防止重开浮层时旧缓存/滞后 SQL 让已删行复活。
+        if (this.followupTimer) {
+            clearTimeout(this.followupTimer);
+            this.followupTimer = null;
+        }
         if (this.scope) {
             this.scope.textContent = "正在加载…";
         }
@@ -132,7 +233,7 @@ export class DirectoryOverlay {
     }
 
     setWorkspace(forest, currentId) {
-        this.forest = Array.isArray(forest) ? forest : [];
+        this.forest = this.applyPendingToForest(Array.isArray(forest) ? forest : []);
         this.currentId = text(currentId);
         this.loading = false;
         this.expanded = new Set();
@@ -545,7 +646,7 @@ export class DirectoryOverlay {
                     }
                     okButton.disabled = true;
                     try {
-                        await this.renameDocument(pathInfo.data, title);
+                        await this.renameDocument(pathInfo.data, title, item.id);
                         dialog.destroy();
                     } catch (error) {
                         okButton.disabled = false;
@@ -563,10 +664,103 @@ export class DirectoryOverlay {
         })();
     }
 
-    async renameDocument(pathInfo, title) {
+    async renameDocument(pathInfo, title, docId) {
         await renameDoc(pathInfo.notebook, pathInfo.path, title);
-        await this.refreshAfterAction();
+        // renameDoc 返回后 SQL 索引仍有数百毫秒延迟，先同步做本地乐观更新，让标题立即生效。
+        const targetId = text(docId) || text(pathInfo && pathInfo.id);
+        this.applyOptimisticRename(targetId, title);
+        // 后台并行对齐内核状态，不阻塞本次重绘。
+        this.refreshAfterAction().catch((error) => {
+            console.warn("[siyuan-auto-directory] 后台刷新快速目录失败", error);
+        });
         showMessage("已重命名");
+    }
+
+    applyOptimisticRename(id, title) {
+        const targetId = text(id);
+        const nextTitle = text(title);
+        if (!targetId || !nextTitle) {
+            return false;
+        }
+        if (!this.pendingRenames) {
+            this.pendingRenames = new Map();
+        }
+        this.pendingRenames.set(targetId, {title: nextTitle, at: Date.now()});
+        if (this.pendingRemovals) {
+            this.pendingRemovals.delete(targetId);
+        }
+        this.forest = renameNodeInForest(this.forest, targetId, nextTitle);
+        this.applyFilter();
+        this.invalidatePluginForestCache();
+        return true;
+    }
+
+    invalidatePluginForestCache() {
+        // 乐观变更时作废 workspaceForest 缓存引用（不原地改对象），避免 3 秒缓存把刚删的行带回来。
+        if (this.plugin && this.plugin.workspaceForest
+            && ((this.pendingRemovals && this.pendingRemovals.size) || (this.pendingRenames && this.pendingRenames.size))) {
+            this.plugin.workspaceForest = null;
+            this.plugin.workspaceForestAt = 0;
+        }
+    }
+
+    applyPendingToForest(inputForest) {
+        const now = Date.now();
+        let forest = Array.isArray(inputForest) ? inputForest : [];
+        if (this.pendingRemovals) {
+            for (const [id, at] of Array.from(this.pendingRemovals.entries())) {
+                if (now - at > 30000) {
+                    this.pendingRemovals.delete(id);
+                    continue;
+                }
+                if (findNodeInForest(forest, id)) {
+                    forest = removeNodeFromForest(forest, id);
+                }
+            }
+        }
+        if (this.pendingRenames) {
+            for (const [id, entry] of Array.from(this.pendingRenames.entries())) {
+                if (now - entry.at > 10000) {
+                    this.pendingRenames.delete(id);
+                    continue;
+                }
+                const node = findNodeInForest(forest, id);
+                if (node && node.title !== entry.title) {
+                    forest = renameNodeInForest(forest, id, entry.title);
+                }
+            }
+        }
+        return forest;
+    }
+
+    applyOptimisticRemoval(item) {
+        const targetId = item && item.id ? text(item.id) : "";
+        if (!targetId) {
+            return [];
+        }
+        const node = findNodeInForest(this.forest, targetId) || item;
+        const allRemovedIds = Array.from(new Set([targetId, ...collectSubtreeIds(node)]));
+
+        this.forest = removeNodeFromForest(this.forest, targetId);
+        if (this.expanded) {
+            allRemovedIds.forEach((id) => this.expanded.delete(id));
+        }
+        if (!this.pendingRemovals) {
+            this.pendingRemovals = new Map();
+        }
+        allRemovedIds.forEach((id) => this.pendingRemovals.set(id, Date.now()));
+        if (this.pendingRenames) {
+            allRemovedIds.forEach((id) => this.pendingRenames.delete(id));
+        }
+
+        // 当前正在查看的文档被删时清掉 currentId，避免“当前”徽章残留到其它行。
+        if (this.currentId && allRemovedIds.includes(this.currentId)) {
+            this.currentId = "";
+        }
+
+        this.applyFilter();
+        this.invalidatePluginForestCache();
+        return allRemovedIds;
     }
 
     confirmRemoveItem(item) {
@@ -578,7 +772,11 @@ export class DirectoryOverlay {
                     return;
                 }
                 await removeDocuments([data.path]);
-                await this.refreshAfterAction();
+                // 删除接口成功后，在同一轮渲染中立即剔除该行；后台刷新异步对齐。
+                this.applyOptimisticRemoval(item);
+                this.refreshAfterAction().catch((error) => {
+                    console.warn("[siyuan-auto-directory] 后台刷新快速目录失败", error);
+                });
                 showMessage("已删除");
             } catch (error) {
                 console.error("[siyuan-auto-directory] 删除文档失败", error);
@@ -587,37 +785,195 @@ export class DirectoryOverlay {
         });
     }
 
+    async reconcileForest(loadedForest) {
+        let forest = Array.isArray(loadedForest) ? loadedForest : [];
+        const now = Date.now();
+        if (!this.pendingRemovals) {
+            this.pendingRemovals = new Map();
+        }
+        if (!this.pendingRenames) {
+            this.pendingRenames = new Map();
+        }
+        const pendingRemovals = this.pendingRemovals;
+        const pendingRenames = this.pendingRenames;
+        let needFollowup = false;
+
+        // 1. 删除核对：只有 loaded 里仍出现该 id 时才查文件树 getPathByID 区分“SQL 滞后”与“删除未生效”。
+        //    文件树已不存在的 id 保留 pending 过滤标记（30s 兜底），防止跨重开命中 3s 缓存时复活。
+        for (const [id, at] of Array.from(pendingRemovals.entries())) {
+            const existsInLoaded = Boolean(findNodeInForest(forest, id));
+            if (now - at > 30000) {
+                pendingRemovals.delete(id);
+                continue;
+            }
+            try {
+                // 第 4 参 false = 静默请求，避免已删除文档触发思源原生 "tree not found" 弹窗提示。
+                const check = await fetchSyncPost("/api/filetree/getPathByID", {id}, undefined, false);
+                if (check && check.code === 0 && check.data && check.data.path) {
+                    // 磁盘文件仍存在：删除未真正生效，放回该行并提示。
+                    pendingRemovals.delete(id);
+                    showMessage("删除未生效，文档仍存在：" + id);
+                } else if (existsInLoaded) {
+                    forest = removeNodeFromForest(forest, id);
+                    needFollowup = true;
+                }
+            } catch {
+                if (existsInLoaded) {
+                    forest = removeNodeFromForest(forest, id);
+                    needFollowup = true;
+                }
+            }
+        }
+
+        // 2. 重命名核对：renameDoc 后 SQL 标题会滞后数百毫秒，filetree 的 hPath 即时准确。
+        //    只要 SQL 标题尚未追上，就继续用乐观标题覆盖，避免后台刷新把旧标题闪回来。
+        for (const [id, entry] of Array.from(pendingRenames.entries())) {
+            const node = findNodeInForest(forest, id);
+            if (!node) {
+                pendingRenames.delete(id);
+                continue;
+            }
+            if (node.title === entry.title) {
+                pendingRenames.delete(id);
+                continue;
+            }
+            if (now - entry.at > 10000) {
+                pendingRenames.delete(id);
+                continue;
+            }
+            let fileTreeTitle = "";
+            try {
+                const hPath = await getHPath(id);
+                if (typeof hPath === "string" && hPath) {
+                    const segments = hPath.split("/").filter(Boolean);
+                    fileTreeTitle = segments.length ? segments[segments.length - 1] : "";
+                }
+            } catch {
+                fileTreeTitle = "";
+            }
+            if (fileTreeTitle === entry.title || !fileTreeTitle) {
+                forest = renameNodeInForest(forest, id, entry.title);
+                needFollowup = true;
+            } else {
+                // 文件树标题都不是新标题，说明重命名未真正生效，放弃乐观覆盖。
+                pendingRenames.delete(id);
+                showMessage("重命名未生效，已恢复原标题：" + node.title);
+            }
+        }
+
+        if (needFollowup) {
+            this.scheduleFollowupRefresh();
+        }
+        return forest;
+    }
+
+    scheduleFollowupRefresh() {
+        if (this.followupTimer || !this.isOpen) {
+            return;
+        }
+        const timer = setTimeout(() => {
+            this.followupTimer = null;
+            if (!this.isOpen || !this.plugin || typeof this.plugin.loadWorkspaceForest !== "function") {
+                return;
+            }
+            this.plugin.workspaceForest = null;
+            this.plugin.workspaceForestAt = 0;
+            if (typeof this.plugin.forceRefreshAll === "function" && typeof this.plugin.activeProtyle === "function") {
+                const activeProtyle = this.plugin.activeProtyle();
+                if (activeProtyle) {
+                    Promise.resolve(this.plugin.forceRefreshAll(activeProtyle)).catch(() => {});
+                }
+            }
+            Promise.resolve()
+                .then(() => this.plugin.loadWorkspaceForest())
+                .then(async (forest) => {
+                    if (!this.isOpen || !Array.isArray(forest)) {
+                        return;
+                    }
+                    const reconciled = await this.reconcileForest(forest);
+                    if (this.isOpen) {
+                        this.applyForestRefresh(reconciled);
+                    }
+                })
+                .catch(() => {});
+        }, 850);
+        if (timer && typeof timer.unref === "function") {
+            timer.unref();
+        }
+        this.followupTimer = timer;
+    }
+
+    applyForestRefresh(forest) {
+        if (!this.isOpen) {
+            return;
+        }
+        const query = this.query;
+        const expanded = new Set(this.expanded || []);
+        const prevActiveKey = this.visible && this.visible[this.activeIndex]
+            ? this.visible[this.activeIndex].key : "";
+
+        // 保留用户已展开的分支，同时展开当前文档所在链。
+        findAncestorKeys(forest, this.currentId).forEach((key) => expanded.add(key));
+        this.forest = this.applyPendingToForest(forest);
+        if (this.currentId && !findNodeInForest(this.forest, this.currentId)) {
+            this.currentId = "";
+        }
+        this.loading = false;
+        this.expanded = expanded;
+        this.scrollToCurrent = false;
+        if (this.scope) {
+            const total = countDocuments(this.forest);
+            this.scope.textContent = total ? `${total} 篇文档 · ${this.forest.length} 个笔记本` : "";
+        }
+        this.query = query;
+        this.applyFilter();
+
+        const keyIndex = prevActiveKey
+            ? this.visible.findIndex((row) => row.key === prevActiveKey) : -1;
+        if (keyIndex >= 0) {
+            this.activeIndex = keyIndex;
+        } else if (this.visible.length) {
+            this.activeIndex = Math.min(Math.max(0, this.activeIndex), this.visible.length - 1);
+        } else {
+            this.activeIndex = 0;
+        }
+        this.renderList();
+    }
+
     async refreshAfterAction() {
         if (this.plugin) {
             this.plugin.workspaceForest = null;
             this.plugin.workspaceForestAt = 0;
         }
-        if (typeof this.plugin !== "undefined" && typeof this.plugin.forceRefreshAll === "function") {
+        const tasks = [];
+        if (this.plugin && typeof this.plugin.forceRefreshAll === "function") {
             const activeProtyle = typeof this.plugin.activeProtyle === "function" ? this.plugin.activeProtyle() : null;
             if (activeProtyle) {
-                try {
-                    await this.plugin.forceRefreshAll(activeProtyle);
-                } catch (error) {
-                    console.warn("[siyuan-auto-directory] 刷新编辑器目录失败", error);
-                }
+                // 编辑器目录刷新独立并行，不进 tasks，避免它的耗时/挂起拖住浮层刷新完成。
+                Promise.resolve()
+                    .then(() => this.plugin.forceRefreshAll(activeProtyle))
+                    .catch((error) => {
+                        console.warn("[siyuan-auto-directory] 刷新编辑器目录失败", error);
+                    });
             }
         }
-        if (!this.isOpen || typeof this.plugin.loadWorkspaceForest !== "function") {
-            return;
+        if (this.plugin && typeof this.plugin.loadWorkspaceForest === "function") {
+            tasks.push(Promise.resolve()
+                .then(() => this.plugin.loadWorkspaceForest())
+                .then(async (forest) => {
+                    if (!this.isOpen || !Array.isArray(forest)) {
+                        return;
+                    }
+                    const reconciled = await this.reconcileForest(forest);
+                    if (this.isOpen) {
+                        this.applyForestRefresh(reconciled);
+                    }
+                })
+                .catch((error) => {
+                    console.error("[siyuan-auto-directory] 刷新快速目录失败", error);
+                }));
         }
-        try {
-            const forest = await this.plugin.loadWorkspaceForest();
-            if (this.isOpen) {
-                const query = this.query;
-                this.setWorkspace(forest, this.currentId);
-                if (query) {
-                    this.query = query;
-                    this.applyFilter();
-                }
-            }
-        } catch (error) {
-            console.error("[siyuan-auto-directory] 刷新快速目录失败", error);
-        }
+        await Promise.all(tasks);
     }
 
     onKeydown(event) {
@@ -678,6 +1034,11 @@ export class DirectoryOverlay {
 
     close() {
         document.removeEventListener("keydown", this.onKeydownBound, true);
+        if (this.followupTimer) {
+            clearTimeout(this.followupTimer);
+            this.followupTimer = null;
+        }
+        // pendingRemovals / pendingRenames 不在 close() 清空，跨重开保留至文件树核对确认，防止 SQL 滞后复活。
         const menu = this.sharedMenu;
         if (isOverlayMenuOpen(menu)) {
             this.removeContextMenu();

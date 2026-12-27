@@ -2912,6 +2912,91 @@ var OVERLAY_LIMIT = 400;
 function escapeHtml2(value) {
   return text(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
+function findNodeInForest(forest, id) {
+  const target = text(id);
+  if (!target) {
+    return null;
+  }
+  const list = Array.isArray(forest) ? forest : [];
+  for (const node of list) {
+    if (!node) {
+      continue;
+    }
+    if (!node.isNotebook && text(node.id) === target) {
+      return node;
+    }
+    const found = findNodeInForest(node.children, target);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+function collectSubtreeIds(node, ids = []) {
+  if (!node) {
+    return ids;
+  }
+  if (!node.isNotebook && node.id) {
+    ids.push(text(node.id));
+  }
+  (Array.isArray(node.children) ? node.children : []).forEach((child) => collectSubtreeIds(child, ids));
+  return ids;
+}
+function removeNodeFromForest(forest, id) {
+  const target = text(id);
+  const list = Array.isArray(forest) ? forest : [];
+  if (!target) {
+    return list.slice();
+  }
+  let changed = false;
+  const next = [];
+  for (const node of list) {
+    if (!node) {
+      continue;
+    }
+    if (!node.isNotebook && text(node.id) === target) {
+      changed = true;
+      continue;
+    }
+    const prevChildren = Array.isArray(node.children) ? node.children : [];
+    const children = removeNodeFromForest(prevChildren, target);
+    const childChanged = children.length !== prevChildren.length || children.some((child, index) => child !== prevChildren[index]);
+    if (childChanged) {
+      changed = true;
+      next.push({ ...node, children });
+    } else {
+      next.push(node);
+    }
+  }
+  return changed ? next : list;
+}
+function renameNodeInForest(forest, id, title) {
+  const target = text(id);
+  const nextTitle = text(title);
+  const list = Array.isArray(forest) ? forest : [];
+  if (!target || !nextTitle) {
+    return list.slice();
+  }
+  let changed = false;
+  const next = list.map((node) => {
+    if (!node) {
+      return node;
+    }
+    if (!node.isNotebook && text(node.id) === target) {
+      changed = true;
+      return { ...node, title: nextTitle };
+    }
+    const prevChildren = Array.isArray(node.children) ? node.children : [];
+    const children = renameNodeInForest(prevChildren, target, nextTitle);
+    const childChanged = children.some((child, index) => child !== prevChildren[index]) || children.length !== prevChildren.length;
+    if (childChanged) {
+      changed = true;
+      return { ...node, children };
+    }
+    return node;
+  });
+  return changed ? next : list.slice();
+}
 function collectVisibleRows(forest, expanded, currentId) {
   const rows = [];
   const walk = (nodes, depth) => {
@@ -2958,6 +3043,9 @@ var DirectoryOverlay = class {
     this.loading = false;
     this.scrollToCurrent = false;
     this.previousFocus = null;
+    this.pendingRemovals = /* @__PURE__ */ new Map();
+    this.pendingRenames = /* @__PURE__ */ new Map();
+    this.followupTimer = null;
     this.onKeydownBound = (event) => this.onKeydown(event);
   }
   get isOpen() {
@@ -2979,6 +3067,10 @@ var DirectoryOverlay = class {
     this.currentId = "";
     this.loading = true;
     this.scrollToCurrent = false;
+    if (this.followupTimer) {
+      clearTimeout(this.followupTimer);
+      this.followupTimer = null;
+    }
     if (this.scope) {
       this.scope.textContent = "\u6B63\u5728\u52A0\u8F7D\u2026";
     }
@@ -2991,7 +3083,7 @@ var DirectoryOverlay = class {
     }, 0);
   }
   setWorkspace(forest, currentId) {
-    this.forest = Array.isArray(forest) ? forest : [];
+    this.forest = this.applyPendingToForest(Array.isArray(forest) ? forest : []);
     this.currentId = text(currentId);
     this.loading = false;
     this.expanded = /* @__PURE__ */ new Set();
@@ -3383,7 +3475,7 @@ var DirectoryOverlay = class {
           }
           okButton.disabled = true;
           try {
-            await this.renameDocument(pathInfo.data, title);
+            await this.renameDocument(pathInfo.data, title, item.id);
             dialog.destroy();
           } catch (error) {
             okButton.disabled = false;
@@ -3400,10 +3492,91 @@ var DirectoryOverlay = class {
       return dialog;
     })();
   }
-  async renameDocument(pathInfo, title) {
+  async renameDocument(pathInfo, title, docId) {
     await renameDoc(pathInfo.notebook, pathInfo.path, title);
-    await this.refreshAfterAction();
+    const targetId = text(docId) || text(pathInfo && pathInfo.id);
+    this.applyOptimisticRename(targetId, title);
+    this.refreshAfterAction().catch((error) => {
+      console.warn("[siyuan-auto-directory] \u540E\u53F0\u5237\u65B0\u5FEB\u901F\u76EE\u5F55\u5931\u8D25", error);
+    });
     (0, import_siyuan4.showMessage)("\u5DF2\u91CD\u547D\u540D");
+  }
+  applyOptimisticRename(id, title) {
+    const targetId = text(id);
+    const nextTitle = text(title);
+    if (!targetId || !nextTitle) {
+      return false;
+    }
+    if (!this.pendingRenames) {
+      this.pendingRenames = /* @__PURE__ */ new Map();
+    }
+    this.pendingRenames.set(targetId, { title: nextTitle, at: Date.now() });
+    if (this.pendingRemovals) {
+      this.pendingRemovals.delete(targetId);
+    }
+    this.forest = renameNodeInForest(this.forest, targetId, nextTitle);
+    this.applyFilter();
+    this.invalidatePluginForestCache();
+    return true;
+  }
+  invalidatePluginForestCache() {
+    if (this.plugin && this.plugin.workspaceForest && (this.pendingRemovals && this.pendingRemovals.size || this.pendingRenames && this.pendingRenames.size)) {
+      this.plugin.workspaceForest = null;
+      this.plugin.workspaceForestAt = 0;
+    }
+  }
+  applyPendingToForest(inputForest) {
+    const now = Date.now();
+    let forest = Array.isArray(inputForest) ? inputForest : [];
+    if (this.pendingRemovals) {
+      for (const [id, at] of Array.from(this.pendingRemovals.entries())) {
+        if (now - at > 3e4) {
+          this.pendingRemovals.delete(id);
+          continue;
+        }
+        if (findNodeInForest(forest, id)) {
+          forest = removeNodeFromForest(forest, id);
+        }
+      }
+    }
+    if (this.pendingRenames) {
+      for (const [id, entry] of Array.from(this.pendingRenames.entries())) {
+        if (now - entry.at > 1e4) {
+          this.pendingRenames.delete(id);
+          continue;
+        }
+        const node = findNodeInForest(forest, id);
+        if (node && node.title !== entry.title) {
+          forest = renameNodeInForest(forest, id, entry.title);
+        }
+      }
+    }
+    return forest;
+  }
+  applyOptimisticRemoval(item) {
+    const targetId = item && item.id ? text(item.id) : "";
+    if (!targetId) {
+      return [];
+    }
+    const node = findNodeInForest(this.forest, targetId) || item;
+    const allRemovedIds = Array.from(/* @__PURE__ */ new Set([targetId, ...collectSubtreeIds(node)]));
+    this.forest = removeNodeFromForest(this.forest, targetId);
+    if (this.expanded) {
+      allRemovedIds.forEach((id) => this.expanded.delete(id));
+    }
+    if (!this.pendingRemovals) {
+      this.pendingRemovals = /* @__PURE__ */ new Map();
+    }
+    allRemovedIds.forEach((id) => this.pendingRemovals.set(id, Date.now()));
+    if (this.pendingRenames) {
+      allRemovedIds.forEach((id) => this.pendingRenames.delete(id));
+    }
+    if (this.currentId && allRemovedIds.includes(this.currentId)) {
+      this.currentId = "";
+    }
+    this.applyFilter();
+    this.invalidatePluginForestCache();
+    return allRemovedIds;
   }
   confirmRemoveItem(item) {
     (0, import_siyuan4.confirm)("\u5220\u9664\u6587\u6863", `\u5C06\u5220\u9664\u300C${item.title}\u300D\uFF0C\u786E\u8BA4\u5417\uFF1F`, async () => {
@@ -3414,7 +3587,10 @@ var DirectoryOverlay = class {
           return;
         }
         await removeDocuments([data.path]);
-        await this.refreshAfterAction();
+        this.applyOptimisticRemoval(item);
+        this.refreshAfterAction().catch((error) => {
+          console.warn("[siyuan-auto-directory] \u540E\u53F0\u5237\u65B0\u5FEB\u901F\u76EE\u5F55\u5931\u8D25", error);
+        });
         (0, import_siyuan4.showMessage)("\u5DF2\u5220\u9664");
       } catch (error) {
         console.error("[siyuan-auto-directory] \u5220\u9664\u6587\u6863\u5931\u8D25", error);
@@ -3422,37 +3598,170 @@ var DirectoryOverlay = class {
       }
     });
   }
+  async reconcileForest(loadedForest) {
+    let forest = Array.isArray(loadedForest) ? loadedForest : [];
+    const now = Date.now();
+    if (!this.pendingRemovals) {
+      this.pendingRemovals = /* @__PURE__ */ new Map();
+    }
+    if (!this.pendingRenames) {
+      this.pendingRenames = /* @__PURE__ */ new Map();
+    }
+    const pendingRemovals = this.pendingRemovals;
+    const pendingRenames = this.pendingRenames;
+    let needFollowup = false;
+    for (const [id, at] of Array.from(pendingRemovals.entries())) {
+      const existsInLoaded = Boolean(findNodeInForest(forest, id));
+      if (now - at > 3e4) {
+        pendingRemovals.delete(id);
+        continue;
+      }
+      try {
+        const check = await (0, import_siyuan4.fetchSyncPost)("/api/filetree/getPathByID", { id }, void 0, false);
+        if (check && check.code === 0 && check.data && check.data.path) {
+          pendingRemovals.delete(id);
+          (0, import_siyuan4.showMessage)("\u5220\u9664\u672A\u751F\u6548\uFF0C\u6587\u6863\u4ECD\u5B58\u5728\uFF1A" + id);
+        } else if (existsInLoaded) {
+          forest = removeNodeFromForest(forest, id);
+          needFollowup = true;
+        }
+      } catch {
+        if (existsInLoaded) {
+          forest = removeNodeFromForest(forest, id);
+          needFollowup = true;
+        }
+      }
+    }
+    for (const [id, entry] of Array.from(pendingRenames.entries())) {
+      const node = findNodeInForest(forest, id);
+      if (!node) {
+        pendingRenames.delete(id);
+        continue;
+      }
+      if (node.title === entry.title) {
+        pendingRenames.delete(id);
+        continue;
+      }
+      if (now - entry.at > 1e4) {
+        pendingRenames.delete(id);
+        continue;
+      }
+      let fileTreeTitle = "";
+      try {
+        const hPath = await getHPath(id);
+        if (typeof hPath === "string" && hPath) {
+          const segments = hPath.split("/").filter(Boolean);
+          fileTreeTitle = segments.length ? segments[segments.length - 1] : "";
+        }
+      } catch {
+        fileTreeTitle = "";
+      }
+      if (fileTreeTitle === entry.title || !fileTreeTitle) {
+        forest = renameNodeInForest(forest, id, entry.title);
+        needFollowup = true;
+      } else {
+        pendingRenames.delete(id);
+        (0, import_siyuan4.showMessage)("\u91CD\u547D\u540D\u672A\u751F\u6548\uFF0C\u5DF2\u6062\u590D\u539F\u6807\u9898\uFF1A" + node.title);
+      }
+    }
+    if (needFollowup) {
+      this.scheduleFollowupRefresh();
+    }
+    return forest;
+  }
+  scheduleFollowupRefresh() {
+    if (this.followupTimer || !this.isOpen) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.followupTimer = null;
+      if (!this.isOpen || !this.plugin || typeof this.plugin.loadWorkspaceForest !== "function") {
+        return;
+      }
+      this.plugin.workspaceForest = null;
+      this.plugin.workspaceForestAt = 0;
+      if (typeof this.plugin.forceRefreshAll === "function" && typeof this.plugin.activeProtyle === "function") {
+        const activeProtyle = this.plugin.activeProtyle();
+        if (activeProtyle) {
+          Promise.resolve(this.plugin.forceRefreshAll(activeProtyle)).catch(() => {
+          });
+        }
+      }
+      Promise.resolve().then(() => this.plugin.loadWorkspaceForest()).then(async (forest) => {
+        if (!this.isOpen || !Array.isArray(forest)) {
+          return;
+        }
+        const reconciled = await this.reconcileForest(forest);
+        if (this.isOpen) {
+          this.applyForestRefresh(reconciled);
+        }
+      }).catch(() => {
+      });
+    }, 850);
+    if (timer && typeof timer.unref === "function") {
+      timer.unref();
+    }
+    this.followupTimer = timer;
+  }
+  applyForestRefresh(forest) {
+    if (!this.isOpen) {
+      return;
+    }
+    const query = this.query;
+    const expanded = new Set(this.expanded || []);
+    const prevActiveKey = this.visible && this.visible[this.activeIndex] ? this.visible[this.activeIndex].key : "";
+    findAncestorKeys(forest, this.currentId).forEach((key) => expanded.add(key));
+    this.forest = this.applyPendingToForest(forest);
+    if (this.currentId && !findNodeInForest(this.forest, this.currentId)) {
+      this.currentId = "";
+    }
+    this.loading = false;
+    this.expanded = expanded;
+    this.scrollToCurrent = false;
+    if (this.scope) {
+      const total = countDocuments(this.forest);
+      this.scope.textContent = total ? `${total} \u7BC7\u6587\u6863 \xB7 ${this.forest.length} \u4E2A\u7B14\u8BB0\u672C` : "";
+    }
+    this.query = query;
+    this.applyFilter();
+    const keyIndex = prevActiveKey ? this.visible.findIndex((row) => row.key === prevActiveKey) : -1;
+    if (keyIndex >= 0) {
+      this.activeIndex = keyIndex;
+    } else if (this.visible.length) {
+      this.activeIndex = Math.min(Math.max(0, this.activeIndex), this.visible.length - 1);
+    } else {
+      this.activeIndex = 0;
+    }
+    this.renderList();
+  }
   async refreshAfterAction() {
     if (this.plugin) {
       this.plugin.workspaceForest = null;
       this.plugin.workspaceForestAt = 0;
     }
-    if (typeof this.plugin !== "undefined" && typeof this.plugin.forceRefreshAll === "function") {
+    const tasks = [];
+    if (this.plugin && typeof this.plugin.forceRefreshAll === "function") {
       const activeProtyle = typeof this.plugin.activeProtyle === "function" ? this.plugin.activeProtyle() : null;
       if (activeProtyle) {
-        try {
-          await this.plugin.forceRefreshAll(activeProtyle);
-        } catch (error) {
+        Promise.resolve().then(() => this.plugin.forceRefreshAll(activeProtyle)).catch((error) => {
           console.warn("[siyuan-auto-directory] \u5237\u65B0\u7F16\u8F91\u5668\u76EE\u5F55\u5931\u8D25", error);
-        }
+        });
       }
     }
-    if (!this.isOpen || typeof this.plugin.loadWorkspaceForest !== "function") {
-      return;
-    }
-    try {
-      const forest = await this.plugin.loadWorkspaceForest();
-      if (this.isOpen) {
-        const query = this.query;
-        this.setWorkspace(forest, this.currentId);
-        if (query) {
-          this.query = query;
-          this.applyFilter();
+    if (this.plugin && typeof this.plugin.loadWorkspaceForest === "function") {
+      tasks.push(Promise.resolve().then(() => this.plugin.loadWorkspaceForest()).then(async (forest) => {
+        if (!this.isOpen || !Array.isArray(forest)) {
+          return;
         }
-      }
-    } catch (error) {
-      console.error("[siyuan-auto-directory] \u5237\u65B0\u5FEB\u901F\u76EE\u5F55\u5931\u8D25", error);
+        const reconciled = await this.reconcileForest(forest);
+        if (this.isOpen) {
+          this.applyForestRefresh(reconciled);
+        }
+      }).catch((error) => {
+        console.error("[siyuan-auto-directory] \u5237\u65B0\u5FEB\u901F\u76EE\u5F55\u5931\u8D25", error);
+      }));
     }
+    await Promise.all(tasks);
   }
   onKeydown(event) {
     if (!this.isOpen) {
@@ -3510,6 +3819,10 @@ var DirectoryOverlay = class {
   }
   close() {
     document.removeEventListener("keydown", this.onKeydownBound, true);
+    if (this.followupTimer) {
+      clearTimeout(this.followupTimer);
+      this.followupTimer = null;
+    }
     const menu = this.sharedMenu;
     if (isOverlayMenuOpen(menu)) {
       this.removeContextMenu();
