@@ -2,7 +2,7 @@ English | [中文](https://github.com/Ouaaye/siyuan-auto-directory/blob/main/REA
 
 # Auto Directory
 
-Version `1.6.2` · Requires SiYuan `3.8.0+`
+Version `1.7.0` · Requires SiYuan `3.8.0+`
 
 Auto Directory is a SiYuan plugin. Open a note to browse its child documents and references above the document body. To find another note, press `Ctrl+Alt+D` to open Quick Directory for the entire workspace. When reading a long document, enable the right-side outline to jump between H1–H6 headings.
 
@@ -27,7 +27,7 @@ The plugin renders in the normal DOM above `.protyle-content`. It looks like it 
 - Shows the directory whenever the current document has child documents or body references; it is no longer limited to empty documents.
 - Renders the real child-document hierarchy in SiYuan document-tree order. References are attached to the note that contains them instead of being flattened to the top level.
 - Temporarily sort the directory by name, created time, or updated time, ascending or descending, from the panel header. Sorting only changes the current view; choose "Document tree order" to restore SiYuan's order, and it resets automatically when you switch documents.
-- Quick directory: press `Ctrl+Alt+D` (or the search icon in the top bar) to open a floating workspace-wide tree in SiYuan sidebar order. It auto-expands and highlights the current document; search spans all notebooks and shows breadcrumbs for duplicates. Click a notebook name to open its root document; the twisty only expands/collapses. Use ↑↓ to move, ←→ to collapse/expand, Enter to open, Esc to close. Rebind it in SiYuan Settings → Shortcuts by searching for “Quick Directory”.
+- Quick directory: press `Ctrl+Alt+D` (or the search icon in the top bar) to open a floating workspace-wide tree in SiYuan sidebar order. It auto-expands and highlights the current document; search spans all notebooks and shows breadcrumbs for duplicates. Click a notebook name to open its root document; the twisty only expands/collapses. Use ↑↓ to move, ←→ to collapse/expand, Enter to open, Esc to close. Rebind it in SiYuan Settings → Shortcuts by searching for “Quick Directory”. Right-click a document row (including search results) for a native-style menu: Copy (five-item submenu for block ref, block URL, Markdown link, human-readable path, and ID), Rename, and Delete.
 - Pin a document to the top of its current level with the pin button next to the title; pinned rows stay above newly added siblings and can be unpinned.
 - Show each document's #tags: a single tag stays on the right side of the row, while multiple tags wrap below the title on the left.
 - Custom reading-marker colors: each marker row in settings has a color picker (any `#rrggbb`); lit badges and toolbar filter counts follow the chosen color, with a ↺ button to restore the row's default.
@@ -125,6 +125,12 @@ Temporary sorting is controlled from the panel header and is not saved as a sett
 ## Changelog
 
 Newest version first.
+
+### 1.7.0
+
+- Added: right-clicking a document row in Quick Directory (`Ctrl+Alt+D`) opens a native-style SiYuan menu ordered as Copy → Rename → Delete. Right-clicking notebook rows or blank areas does not show the menu.
+- Copy is a submenu (with a right arrow) offering exactly five items: Copy as Block Reference, Copy Block Link, Copy Markdown Link, Copy HPath, and Copy ID. Labels and shortcuts read SiYuan's native language keys and keymap configuration, and paths/ref texts are fetched live so search result rows copy correct values.
+- Rename pre-fills the current document title and refreshes both Quick Directory and the above-editor directory on confirmation; Delete uses a confirmation prompt. Pressing Esc while the menu is open closes only the menu, menus sit above the overlay, and repeated right-clicks never stack menus.
 
 ### 1.6.2
 

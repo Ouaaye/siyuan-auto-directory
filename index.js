@@ -252,7 +252,7 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
   <div class="fn__space"></div>
   <button class="b3-button b3-button--text" data-sad-save>\u4FDD\u5B58</button>
 </div>`;
-  const dialog = new import_siyuan4.Dialog({
+  const dialog = new import_siyuan5.Dialog({
     title: "\u81EA\u52A8\u76EE\u5F55\u8BBE\u7F6E",
     content,
     width: "500px",
@@ -269,10 +269,10 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
       reload.disabled = true;
       try {
         await reloadPanels();
-        (0, import_siyuan4.showMessage)("\u76EE\u5F55\u5DF2\u91CD\u65B0\u52A0\u8F7D");
+        (0, import_siyuan5.showMessage)("\u76EE\u5F55\u5DF2\u91CD\u65B0\u52A0\u8F7D");
       } catch (error) {
         console.error("[siyuan-auto-directory] \u91CD\u8F7D\u76EE\u5F55\u5931\u8D25", error);
-        (0, import_siyuan4.showMessage)("\u91CD\u8F7D\u76EE\u5F55\u5931\u8D25\uFF1A" + error.message);
+        (0, import_siyuan5.showMessage)("\u91CD\u8F7D\u76EE\u5F55\u5931\u8D25\uFF1A" + error.message);
       } finally {
         reload.disabled = false;
       }
@@ -359,7 +359,7 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
     if (addButton) {
       addButton.addEventListener("click", () => {
         if (markerRows.querySelectorAll("[data-sad-marker-row]").length >= 5) {
-          (0, import_siyuan4.showMessage)("\u6700\u591A 5 \u4E2A\u9605\u8BFB\u6807\u8BB0");
+          (0, import_siyuan5.showMessage)("\u6700\u591A 5 \u4E2A\u9605\u8BFB\u6807\u8BB0");
           return;
         }
         markers = collectMarkers();
@@ -421,15 +421,15 @@ function openSettingsDialog(config, saveConfig, reloadPanels) {
       dialog.destroy();
     } catch (error) {
       console.error("[siyuan-auto-directory] \u4FDD\u5B58\u8BBE\u7F6E\u5931\u8D25", error);
-      (0, import_siyuan4.showMessage)("\u4FDD\u5B58\u8BBE\u7F6E\u5931\u8D25\uFF1A" + error.message);
+      (0, import_siyuan5.showMessage)("\u4FDD\u5B58\u8BBE\u7F6E\u5931\u8D25\uFF1A" + error.message);
     }
   });
   return dialog;
 }
-var import_siyuan4;
+var import_siyuan5;
 var init_settings = __esm({
   "src/settings.js"() {
-    import_siyuan4 = require("siyuan");
+    import_siyuan5 = require("siyuan");
     init_config();
   }
 });
@@ -442,7 +442,7 @@ __export(entry_exports, {
 module.exports = __toCommonJS(entry_exports);
 
 // src/plugin.js
-var import_siyuan5 = require("siyuan");
+var import_siyuan6 = require("siyuan");
 
 // src/api.js
 var import_siyuan = require("siyuan");
@@ -533,6 +533,12 @@ function escapeSql2(value) {
 }
 function getHPath(id) {
   return readPost("/api/filetree/getHPathByID", { id });
+}
+function getRefText(id) {
+  return readPost("/api/block/getRefText", { id });
+}
+function renameDoc(notebook, path, title) {
+  return readPost("/api/filetree/renameDoc", { notebook, path, title });
 }
 function getDocInfo(id) {
   return readPost("/api/block/getDocInfo", { id });
@@ -899,14 +905,14 @@ function showMoveConfirm(options, onConfirm) {
     height: "auto"
   });
   const cancel = dialog.element.querySelector("[data-sad-move-cancel]");
-  const confirm2 = dialog.element.querySelector("[data-sad-move-confirm]");
+  const confirm3 = dialog.element.querySelector("[data-sad-move-confirm]");
   const dontAsk = dialog.element.querySelector("#sad-move-dont-ask");
   if (cancel) {
     cancel.addEventListener("click", () => dialog.destroy());
   }
-  if (confirm2) {
-    confirm2.addEventListener("click", () => {
-      confirm2.disabled = true;
+  if (confirm3) {
+    confirm3.addEventListener("click", () => {
+      confirm3.disabled = true;
       const skipNextTime = Boolean(dontAsk && dontAsk.checked);
       dialog.destroy();
       onConfirm({ dontAsk: skipNextTime });
@@ -2599,6 +2605,119 @@ var DirectoryPanel = class {
   }
 };
 
+// src/overlay.js
+var import_siyuan4 = require("siyuan");
+
+// src/overlay-menu.js
+var OVERLAY_COPY_KEYS = [
+  "copyBlockRef",
+  "copyProtocol",
+  "copyProtocolInMd",
+  "copyHPath",
+  "copyID"
+];
+var OVERLAY_POPUP_Z_INDEX = 3300;
+function languageText(key, fallback = key) {
+  const languages = typeof window !== "undefined" && window.siyuan ? window.siyuan.languages : null;
+  return languages && languages[key] || fallback;
+}
+function copyAccelerator(key) {
+  const siyuan = typeof window !== "undefined" ? window.siyuan : null;
+  const general = siyuan && siyuan.config && siyuan.config.keymap && siyuan.config.keymap.editor ? siyuan.config.keymap.editor.general : null;
+  const entry = general ? general[key] : null;
+  return entry && entry.custom ? entry.custom : void 0;
+}
+function buildCopySubmenuItems(copyItem) {
+  return OVERLAY_COPY_KEYS.map((key) => ({
+    label: languageText(key),
+    accelerator: copyAccelerator(key),
+    click: () => copyItem(key)
+  }));
+}
+function formatCopyContent(kind, id, extras = {}) {
+  const docId = String(id || "").trim();
+  if (!docId) {
+    return "";
+  }
+  switch (kind) {
+    case "copyID":
+      return docId;
+    case "copyProtocol":
+      return `siyuan://blocks/${docId}`;
+    case "copyProtocolInMd": {
+      const refText = extras.refText;
+      return typeof refText === "string" && refText.trim() ? `[${refText}](siyuan://blocks/${docId})` : "";
+    }
+    case "copyBlockRef": {
+      const refText = extras.refText;
+      return typeof refText === "string" && refText.trim() ? `((${docId} '${refText}'))` : "";
+    }
+    case "copyHPath": {
+      const hPath = extras.hPath;
+      return typeof hPath === "string" && hPath.trim() ? hPath : "";
+    }
+    default:
+      return "";
+  }
+}
+function legacyCopyText(doc, value) {
+  if (!doc || !doc.body || typeof doc.execCommand !== "function") {
+    return false;
+  }
+  const textarea = doc.createElement("textarea");
+  textarea.value = value;
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+  doc.body.appendChild(textarea);
+  try {
+    textarea.focus();
+    textarea.select();
+    return Boolean(doc.execCommand("copy"));
+  } catch {
+    return false;
+  } finally {
+    textarea.remove();
+  }
+}
+async function writeClipboardText(value, nav = typeof navigator !== "undefined" ? navigator : null, doc = typeof document !== "undefined" ? document : null) {
+  if (!value) {
+    return false;
+  }
+  if (nav && nav.clipboard && typeof nav.clipboard.writeText === "function") {
+    try {
+      await nav.clipboard.writeText(value);
+      return true;
+    } catch {
+    }
+  }
+  return legacyCopyText(doc, value);
+}
+function raisePopupAboveOverlay(popupElement) {
+  if (!popupElement) {
+    return;
+  }
+  const win = typeof window !== "undefined" ? window : null;
+  const current = Number(popupElement.style && popupElement.style.zIndex) || 0;
+  const siyuanZ = win && win.siyuan ? Number(win.siyuan.zIndex) || 0 : 0;
+  const target = Math.max(current, OVERLAY_POPUP_Z_INDEX, siyuanZ);
+  popupElement.style.zIndex = String(target);
+  if (win && win.siyuan && target > siyuanZ) {
+    win.siyuan.zIndex = target;
+  }
+}
+function raiseDialogAboveOverlay(dialog) {
+  if (!dialog || !dialog.element) {
+    return;
+  }
+  raisePopupAboveOverlay(dialog.element);
+  const box = typeof dialog.element.querySelector === "function" ? dialog.element.querySelector(".b3-dialog") : null;
+  raisePopupAboveOverlay(box || dialog.element);
+}
+function isOverlayMenuOpen(menu) {
+  return Boolean(menu && menu.element && menu.element.classList && !menu.element.classList.contains("fn__none"));
+}
+
 // src/workspace.js
 var WORKSPACE_LIMIT = 400;
 function breadcrumbOf(node) {
@@ -2968,6 +3087,9 @@ var DirectoryOverlay = class {
       }
       this.pick(item.id);
     });
+    wrapper.addEventListener("contextmenu", (event) => {
+      this.openContextMenu(event);
+    });
     this.input = wrapper.querySelector(".sad-overlay__search");
     this.list = wrapper.querySelector(".sad-overlay__list");
     this.scope = wrapper.querySelector(".sad-overlay__scope");
@@ -3090,14 +3212,269 @@ var DirectoryOverlay = class {
     this.close();
     this.plugin.openDocument(target);
   }
+  get sharedMenu() {
+    if (typeof window === "undefined" || !window.siyuan || !window.siyuan.menus) {
+      return null;
+    }
+    return window.siyuan.menus.menu || null;
+  }
+  removeContextMenu() {
+    const menu = this.sharedMenu;
+    if (!menu) {
+      return;
+    }
+    if (menu.removeCB) {
+      menu.removeCB();
+      menu.removeCB = void 0;
+    }
+    menu.remove();
+  }
+  openContextMenu(event) {
+    const target = event && event.target;
+    const row = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+    if (!row) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const key = row.getAttribute("data-sad-overlay-row");
+    const index = this.visible.findIndex((entry) => entry.key === key);
+    const item = index >= 0 ? this.visible[index] : null;
+    this.removeContextMenu();
+    if (!item || item.isNotebook || !item.id) {
+      return;
+    }
+    this.activeIndex = index;
+    this.syncActive();
+    const menu = this.sharedMenu;
+    if (!menu) {
+      return;
+    }
+    menu.addItem({
+      icon: "iconCopy",
+      label: languageText("copy", "\u590D\u5236"),
+      type: "submenu",
+      submenu: buildCopySubmenuItems((kind) => this.copyItem(kind, item))
+    });
+    menu.addItem({
+      icon: "iconEdit",
+      label: languageText("rename", "\u91CD\u547D\u540D"),
+      click: () => this.openRenameDialog(item)
+    });
+    menu.addItem({
+      icon: "iconTrashcan",
+      label: languageText("delete", "\u5220\u9664"),
+      click: () => this.confirmRemoveItem(item)
+    });
+    menu.popup({ x: event.clientX, y: event.clientY });
+    raisePopupAboveOverlay(menu.element);
+  }
+  async copyItem(kind, item) {
+    const id = item && item.id ? String(item.id) : "";
+    if (!id) {
+      (0, import_siyuan4.showMessage)("\u590D\u5236\u5931\u8D25\uFF1A\u7F3A\u5C11\u6587\u6863 ID");
+      return false;
+    }
+    if (kind === "copyID" || kind === "copyProtocol") {
+      return this.writeCopyValue(formatCopyContent(kind, id), kind === "copyID" ? "\u5DF2\u590D\u5236 ID\uFF1A" : "\u5DF2\u590D\u5236\u94FE\u63A5\uFF1A");
+    }
+    try {
+      const extras = {};
+      if (kind === "copyHPath") {
+        extras.hPath = await getHPath(id);
+      } else if (kind === "copyProtocolInMd" || kind === "copyBlockRef") {
+        extras.refText = await getRefText(id);
+      } else {
+        return false;
+      }
+      const content = formatCopyContent(kind, id, extras);
+      if (!content) {
+        (0, import_siyuan4.showMessage)("\u590D\u5236\u5931\u8D25\uFF1A\u672A\u83B7\u53D6\u5230\u6709\u6548\u5185\u5BB9");
+        return false;
+      }
+      return await this.writeCopyValue(content, "\u5DF2\u590D\u5236\uFF1A");
+    } catch (error) {
+      (0, import_siyuan4.showMessage)("\u590D\u5236\u5931\u8D25\uFF1A" + (error && error.message ? error.message : String(error)));
+      return false;
+    }
+  }
+  async writeCopyValue(content, prefix) {
+    if (!content) {
+      (0, import_siyuan4.showMessage)("\u590D\u5236\u5931\u8D25\uFF1A\u5185\u5BB9\u4E3A\u7A7A");
+      return false;
+    }
+    const ok = await writeClipboardText(content);
+    if (!ok) {
+      (0, import_siyuan4.showMessage)("\u590D\u5236\u5931\u8D25\uFF1A\u65E0\u6CD5\u5199\u5165\u526A\u8D34\u677F");
+      return false;
+    }
+    const display = content.length > 120 ? content.slice(0, 120) + "\u2026" : content;
+    (0, import_siyuan4.showMessage)(prefix + display);
+    return true;
+  }
+  openRenameDialog(item) {
+    return (async () => {
+      let pathInfo;
+      try {
+        pathInfo = await (0, import_siyuan4.fetchSyncPost)("/api/filetree/getPathByID", { id: item.id });
+      } catch (error) {
+        (0, import_siyuan4.showMessage)("\u8BFB\u53D6\u6587\u6863\u8DEF\u5F84\u5931\u8D25\uFF1A" + (error && error.message ? error.message : String(error)));
+        return null;
+      }
+      if (!pathInfo || pathInfo.code !== 0 || !pathInfo.data) {
+        (0, import_siyuan4.showMessage)("\u8BFB\u53D6\u6587\u6863\u8DEF\u5F84\u5931\u8D25\uFF1A" + (pathInfo && pathInfo.msg || ""));
+        return null;
+      }
+      const { path, notebook } = pathInfo.data;
+      if (!path || !notebook) {
+        (0, import_siyuan4.showMessage)("\u8BFB\u53D6\u6587\u6863\u8DEF\u5F84\u5931\u8D25\uFF1A\u8DEF\u5F84\u4FE1\u606F\u4E0D\u5B8C\u6574");
+        return null;
+      }
+      let oldTitle = item.title || "";
+      try {
+        const info = await getDocInfo(item.id);
+        const title = info && (info.ial && info.ial.title || info.name);
+        if (title) {
+          oldTitle = title;
+        }
+      } catch {
+      }
+      const dialog = new import_siyuan4.Dialog({
+        title: "\u91CD\u547D\u540D",
+        content: `<div class="b3-dialog__content">
+  <input class="b3-text-field fn__block" type="text" value="${escapeHtml2(oldTitle)}" aria-label="\u65B0\u6807\u9898">
+</div>
+<div class="b3-dialog__action">
+  <button class="b3-button b3-button--cancel" type="button" data-sad-rename-cancel>${languageText("cancel", "\u53D6\u6D88")}</button>
+  <div class="fn__space"></div>
+  <button class="b3-button b3-button--text" type="button" data-sad-rename-ok>${languageText("rename", "\u91CD\u547D\u540D")}</button>
+</div>`,
+        width: "420px",
+        height: "auto"
+      });
+      raiseDialogAboveOverlay(dialog);
+      const input = dialog.element.querySelector("input");
+      const cancelButton = dialog.element.querySelector("[data-sad-rename-cancel]");
+      const okButton = dialog.element.querySelector("[data-sad-rename-ok]");
+      if (input) {
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" && !event.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (okButton) {
+              okButton.click();
+            }
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            dialog.destroy();
+          }
+        });
+      }
+      if (cancelButton) {
+        cancelButton.addEventListener("click", () => dialog.destroy());
+      }
+      if (okButton) {
+        okButton.addEventListener("click", async () => {
+          const title = input ? input.value.trim() : "";
+          if (!title || title === oldTitle) {
+            dialog.destroy();
+            return;
+          }
+          okButton.disabled = true;
+          try {
+            await this.renameDocument(pathInfo.data, title);
+            dialog.destroy();
+          } catch (error) {
+            okButton.disabled = false;
+            (0, import_siyuan4.showMessage)("\u91CD\u547D\u540D\u5931\u8D25\uFF1A" + (error && error.message ? error.message : String(error)));
+          }
+        });
+      }
+      if (input) {
+        input.focus();
+        if (typeof input.select === "function") {
+          input.select();
+        }
+      }
+      return dialog;
+    })();
+  }
+  async renameDocument(pathInfo, title) {
+    await renameDoc(pathInfo.notebook, pathInfo.path, title);
+    await this.refreshAfterAction();
+    (0, import_siyuan4.showMessage)("\u5DF2\u91CD\u547D\u540D");
+  }
+  confirmRemoveItem(item) {
+    (0, import_siyuan4.confirm)("\u5220\u9664\u6587\u6863", `\u5C06\u5220\u9664\u300C${item.title}\u300D\uFF0C\u786E\u8BA4\u5417\uFF1F`, async () => {
+      try {
+        const data = await getDocPath(item.id);
+        if (!data || !data.path) {
+          (0, import_siyuan4.showMessage)("\u6CA1\u6709\u627E\u5230\u53EF\u5220\u9664\u7684\u6587\u6863\u8DEF\u5F84");
+          return;
+        }
+        await removeDocuments([data.path]);
+        await this.refreshAfterAction();
+        (0, import_siyuan4.showMessage)("\u5DF2\u5220\u9664");
+      } catch (error) {
+        console.error("[siyuan-auto-directory] \u5220\u9664\u6587\u6863\u5931\u8D25", error);
+        (0, import_siyuan4.showMessage)("\u5220\u9664\u5931\u8D25\uFF1A" + (error && error.message ? error.message : String(error)));
+      }
+    });
+  }
+  async refreshAfterAction() {
+    if (this.plugin) {
+      this.plugin.workspaceForest = null;
+      this.plugin.workspaceForestAt = 0;
+    }
+    if (typeof this.plugin !== "undefined" && typeof this.plugin.forceRefreshAll === "function") {
+      const activeProtyle = typeof this.plugin.activeProtyle === "function" ? this.plugin.activeProtyle() : null;
+      if (activeProtyle) {
+        try {
+          await this.plugin.forceRefreshAll(activeProtyle);
+        } catch (error) {
+          console.warn("[siyuan-auto-directory] \u5237\u65B0\u7F16\u8F91\u5668\u76EE\u5F55\u5931\u8D25", error);
+        }
+      }
+    }
+    if (!this.isOpen || typeof this.plugin.loadWorkspaceForest !== "function") {
+      return;
+    }
+    try {
+      const forest = await this.plugin.loadWorkspaceForest();
+      if (this.isOpen) {
+        const query = this.query;
+        this.setWorkspace(forest, this.currentId);
+        if (query) {
+          this.query = query;
+          this.applyFilter();
+        }
+      }
+    } catch (error) {
+      console.error("[siyuan-auto-directory] \u5237\u65B0\u5FEB\u901F\u76EE\u5F55\u5931\u8D25", error);
+    }
+  }
   onKeydown(event) {
     if (!this.isOpen) {
       return;
+    }
+    if (typeof document !== "undefined" && document.querySelector) {
+      const visibleDialog = document.querySelector(".b3-dialog--open, [data-key]");
+      if (visibleDialog && !(this.element && this.element.contains(visibleDialog))) {
+        return;
+      }
     }
     if (event.isComposing) {
       return;
     }
     if (event.key === "Escape") {
+      const menu = this.sharedMenu;
+      if (isOverlayMenuOpen(menu)) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.removeContextMenu();
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       this.close();
@@ -3133,6 +3510,10 @@ var DirectoryOverlay = class {
   }
   close() {
     document.removeEventListener("keydown", this.onKeydownBound, true);
+    const menu = this.sharedMenu;
+    if (isOverlayMenuOpen(menu)) {
+      this.removeContextMenu();
+    }
     if (this.element) {
       this.element.remove();
     }
@@ -4004,7 +4385,7 @@ var OutlinePanel = class {
 };
 
 // src/plugin.js
-var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
+var AutoDirectoryPlugin = class extends import_siyuan6.Plugin {
   constructor(options) {
     super(options);
     this.config = { ...DEFAULT_CONFIG };
@@ -4073,7 +4454,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
       callback: () => this.toggleQuickDirectory()
     });
     try {
-      (0, import_siyuan5.getAllEditor)().forEach((editor) => this.schedule(editor.protyle, 160));
+      (0, import_siyuan6.getAllEditor)().forEach((editor) => this.schedule(editor.protyle, 160));
     } catch (error) {
       console.warn("[siyuan-auto-directory] \u521D\u59CB\u5316\u7F16\u8F91\u5668\u5931\u8D25", error);
     }
@@ -4695,7 +5076,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
   activeProtyle() {
     let protyles = [];
     try {
-      protyles = (0, import_siyuan5.getAllEditor)().map((editor) => editor && editor.protyle).filter((protyle) => protyle && protyle.element && protyle.element.isConnected);
+      protyles = (0, import_siyuan6.getAllEditor)().map((editor) => editor && editor.protyle).filter((protyle) => protyle && protyle.element && protyle.element.isConnected);
     } catch (error) {
       console.warn("[siyuan-auto-directory] \u83B7\u53D6\u7F16\u8F91\u5668\u5931\u8D25", error);
     }
@@ -4735,12 +5116,12 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
   async openQuickDirectory() {
     const protyle = this.activeProtyle();
     if (!protyle) {
-      (0, import_siyuan5.showMessage)("\u6CA1\u6709\u627E\u5230\u53EF\u7528\u7684\u7F16\u8F91\u5668");
+      (0, import_siyuan6.showMessage)("\u6CA1\u6709\u627E\u5230\u53EF\u7528\u7684\u7F16\u8F91\u5668");
       return;
     }
     const context = await this.resolveContext(protyle);
     if (!context) {
-      (0, import_siyuan5.showMessage)("\u65E0\u6CD5\u786E\u5B9A\u5F53\u524D\u6587\u6863");
+      (0, import_siyuan6.showMessage)("\u65E0\u6CD5\u786E\u5B9A\u5F53\u524D\u6587\u6863");
       return;
     }
     if (!this.overlay) {
@@ -4768,10 +5149,10 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
       this.rememberNavigation(options.context, options.title, targetId);
     }
     try {
-      (0, import_siyuan5.openTab)({ app: this.app, doc: { id: targetId, action: ["cb-get-all"] } });
+      (0, import_siyuan6.openTab)({ app: this.app, doc: { id: targetId, action: ["cb-get-all"] } });
     } catch (error) {
       console.error("[siyuan-auto-directory] \u6253\u5F00\u6587\u6863\u5931\u8D25", error);
-      (0, import_siyuan5.showMessage)("\u6253\u5F00\u6587\u6863\u5931\u8D25\uFF1A" + error.message);
+      (0, import_siyuan6.showMessage)("\u6253\u5F00\u6587\u6863\u5931\u8D25\uFF1A" + error.message);
     }
   }
   openSetting() {
@@ -4781,14 +5162,14 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
         this.panels.forEach((panel) => {
           panel.signature = "";
         });
-        (0, import_siyuan5.showMessage)("\u81EA\u52A8\u76EE\u5F55\u8BBE\u7F6E\u5DF2\u4FDD\u5B58");
+        (0, import_siyuan6.showMessage)("\u81EA\u52A8\u76EE\u5F55\u8BBE\u7F6E\u5DF2\u4FDD\u5B58");
         this.protyles.forEach((protyle) => this.schedule(protyle, 60));
       }, async () => {
         this.reloadPanels();
       });
     }).catch((error) => {
       console.error("[siyuan-auto-directory] \u6253\u5F00\u8BBE\u7F6E\u5931\u8D25", error);
-      (0, import_siyuan5.showMessage)("\u6253\u5F00\u8BBE\u7F6E\u5931\u8D25\uFF1A" + error.message);
+      (0, import_siyuan6.showMessage)("\u6253\u5F00\u8BBE\u7F6E\u5931\u8D25\uFF1A" + error.message);
     });
   }
   async updateConfig(next) {
@@ -4825,7 +5206,7 @@ var AutoDirectoryPlugin = class extends import_siyuan5.Plugin {
       await this.saveData("pins", Array.from(next));
     } catch (error) {
       console.error("[siyuan-auto-directory] \u4FDD\u5B58\u7F6E\u9876\u72B6\u6001\u5931\u8D25", error);
-      (0, import_siyuan5.showMessage)("\u4FDD\u5B58\u7F6E\u9876\u72B6\u6001\u5931\u8D25\uFF1A" + error.message);
+      (0, import_siyuan6.showMessage)("\u4FDD\u5B58\u7F6E\u9876\u72B6\u6001\u5931\u8D25\uFF1A" + error.message);
       return this.pins.has(key);
     }
     this.pins = next;

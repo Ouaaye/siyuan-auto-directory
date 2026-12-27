@@ -1,4 +1,15 @@
+import { confirm, Dialog, fetchSyncPost, showMessage } from "siyuan";
+import { getDocInfo, getDocPath, getHPath, getRefText, removeDocuments, renameDoc } from "./api.js";
 import { text } from "./dom.js";
+import {
+    buildCopySubmenuItems,
+    formatCopyContent,
+    isOverlayMenuOpen,
+    languageText,
+    raiseDialogAboveOverlay,
+    raisePopupAboveOverlay,
+    writeClipboardText,
+} from "./overlay-menu.js";
 import { countDocuments, findAncestorKeys, searchWorkspaceRows } from "./workspace.js";
 
 export const OVERLAY_LIMIT = 400;
@@ -220,6 +231,9 @@ export class DirectoryOverlay {
             }
             this.pick(item.id);
         });
+        wrapper.addEventListener("contextmenu", (event) => {
+            this.openContextMenu(event);
+        });
         this.input = wrapper.querySelector(".sad-overlay__search");
         this.list = wrapper.querySelector(".sad-overlay__list");
         this.scope = wrapper.querySelector(".sad-overlay__scope");
@@ -350,14 +364,284 @@ export class DirectoryOverlay {
         this.plugin.openDocument(target);
     }
 
+    get sharedMenu() {
+        if (typeof window === "undefined" || !window.siyuan || !window.siyuan.menus) {
+            return null;
+        }
+        return window.siyuan.menus.menu || null;
+    }
+
+    removeContextMenu() {
+        const menu = this.sharedMenu;
+        if (!menu) {
+            return;
+        }
+        if (menu.removeCB) {
+            menu.removeCB();
+            menu.removeCB = undefined;
+        }
+        menu.remove();
+    }
+
+    openContextMenu(event) {
+        const target = event && event.target;
+        const row = target && target.closest ? target.closest("[data-sad-overlay-row]") : null;
+        if (!row) {
+            return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+
+        const key = row.getAttribute("data-sad-overlay-row");
+        const index = this.visible.findIndex((entry) => entry.key === key);
+        const item = index >= 0 ? this.visible[index] : null;
+        this.removeContextMenu();
+        if (!item || item.isNotebook || !item.id) {
+            return;
+        }
+        this.activeIndex = index;
+        this.syncActive();
+
+        const menu = this.sharedMenu;
+        if (!menu) {
+            return;
+        }
+        menu.addItem({
+            icon: "iconCopy",
+            label: languageText("copy", "复制"),
+            type: "submenu",
+            submenu: buildCopySubmenuItems((kind) => this.copyItem(kind, item)),
+        });
+        menu.addItem({
+            icon: "iconEdit",
+            label: languageText("rename", "重命名"),
+            click: () => this.openRenameDialog(item),
+        });
+        menu.addItem({
+            icon: "iconTrashcan",
+            label: languageText("delete", "删除"),
+            click: () => this.confirmRemoveItem(item),
+        });
+        menu.popup({x: event.clientX, y: event.clientY});
+        raisePopupAboveOverlay(menu.element);
+    }
+
+    async copyItem(kind, item) {
+        const id = item && item.id ? String(item.id) : "";
+        if (!id) {
+            showMessage("复制失败：缺少文档 ID");
+            return false;
+        }
+        // ID 与块超链接无需请求接口，在 click 回调中直接同步发起写剪贴板以保留用户手势。
+        if (kind === "copyID" || kind === "copyProtocol") {
+            return this.writeCopyValue(formatCopyContent(kind, id), kind === "copyID" ? "已复制 ID：" : "已复制链接：");
+        }
+        try {
+            const extras = {};
+            if (kind === "copyHPath") {
+                extras.hPath = await getHPath(id);
+            } else if (kind === "copyProtocolInMd" || kind === "copyBlockRef") {
+                extras.refText = await getRefText(id);
+            } else {
+                return false;
+            }
+            const content = formatCopyContent(kind, id, extras);
+            if (!content) {
+                showMessage("复制失败：未获取到有效内容");
+                return false;
+            }
+            return await this.writeCopyValue(content, "已复制：");
+        } catch (error) {
+            showMessage("复制失败：" + (error && error.message ? error.message : String(error)));
+            return false;
+        }
+    }
+
+    async writeCopyValue(content, prefix) {
+        if (!content) {
+            showMessage("复制失败：内容为空");
+            return false;
+        }
+        const ok = await writeClipboardText(content);
+        if (!ok) {
+            showMessage("复制失败：无法写入剪贴板");
+            return false;
+        }
+        const display = content.length > 120 ? content.slice(0, 120) + "…" : content;
+        showMessage(prefix + display);
+        return true;
+    }
+
+    openRenameDialog(item) {
+        return (async () => {
+            let pathInfo;
+            try {
+                pathInfo = await fetchSyncPost("/api/filetree/getPathByID", {id: item.id});
+            } catch (error) {
+                showMessage("读取文档路径失败：" + (error && error.message ? error.message : String(error)));
+                return null;
+            }
+            if (!pathInfo || pathInfo.code !== 0 || !pathInfo.data) {
+                showMessage("读取文档路径失败：" + ((pathInfo && pathInfo.msg) || ""));
+                return null;
+            }
+            const {path, notebook} = pathInfo.data;
+            if (!path || !notebook) {
+                showMessage("读取文档路径失败：路径信息不完整");
+                return null;
+            }
+            let oldTitle = item.title || "";
+            try {
+                const info = await getDocInfo(item.id);
+                const title = info && ((info.ial && info.ial.title) || info.name);
+                if (title) {
+                    oldTitle = title;
+                }
+            } catch {
+                // 读取属性失败时回退到目录行标题。
+            }
+
+            const dialog = new Dialog({
+                title: "重命名",
+                content: `<div class="b3-dialog__content">
+  <input class="b3-text-field fn__block" type="text" value="${escapeHtml(oldTitle)}" aria-label="新标题">
+</div>
+<div class="b3-dialog__action">
+  <button class="b3-button b3-button--cancel" type="button" data-sad-rename-cancel>${languageText("cancel", "取消")}</button>
+  <div class="fn__space"></div>
+  <button class="b3-button b3-button--text" type="button" data-sad-rename-ok>${languageText("rename", "重命名")}</button>
+</div>`,
+                width: "420px",
+                height: "auto",
+            });
+            raiseDialogAboveOverlay(dialog);
+            const input = dialog.element.querySelector("input");
+            const cancelButton = dialog.element.querySelector("[data-sad-rename-cancel]");
+            const okButton = dialog.element.querySelector("[data-sad-rename-ok]");
+            if (input) {
+                input.addEventListener("keydown", (event) => {
+                    if (event.key === "Enter" && !event.isComposing) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        if (okButton) {
+                            okButton.click();
+                        }
+                    } else if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        dialog.destroy();
+                    }
+                });
+            }
+            if (cancelButton) {
+                cancelButton.addEventListener("click", () => dialog.destroy());
+            }
+            if (okButton) {
+                okButton.addEventListener("click", async () => {
+                    const title = input ? input.value.trim() : "";
+                    if (!title || title === oldTitle) {
+                        dialog.destroy();
+                        return;
+                    }
+                    okButton.disabled = true;
+                    try {
+                        await this.renameDocument(pathInfo.data, title);
+                        dialog.destroy();
+                    } catch (error) {
+                        okButton.disabled = false;
+                        showMessage("重命名失败：" + (error && error.message ? error.message : String(error)));
+                    }
+                });
+            }
+            if (input) {
+                input.focus();
+                if (typeof input.select === "function") {
+                    input.select();
+                }
+            }
+            return dialog;
+        })();
+    }
+
+    async renameDocument(pathInfo, title) {
+        await renameDoc(pathInfo.notebook, pathInfo.path, title);
+        await this.refreshAfterAction();
+        showMessage("已重命名");
+    }
+
+    confirmRemoveItem(item) {
+        confirm("删除文档", `将删除「${item.title}」，确认吗？`, async () => {
+            try {
+                const data = await getDocPath(item.id);
+                if (!data || !data.path) {
+                    showMessage("没有找到可删除的文档路径");
+                    return;
+                }
+                await removeDocuments([data.path]);
+                await this.refreshAfterAction();
+                showMessage("已删除");
+            } catch (error) {
+                console.error("[siyuan-auto-directory] 删除文档失败", error);
+                showMessage("删除失败：" + (error && error.message ? error.message : String(error)));
+            }
+        });
+    }
+
+    async refreshAfterAction() {
+        if (this.plugin) {
+            this.plugin.workspaceForest = null;
+            this.plugin.workspaceForestAt = 0;
+        }
+        if (typeof this.plugin !== "undefined" && typeof this.plugin.forceRefreshAll === "function") {
+            const activeProtyle = typeof this.plugin.activeProtyle === "function" ? this.plugin.activeProtyle() : null;
+            if (activeProtyle) {
+                try {
+                    await this.plugin.forceRefreshAll(activeProtyle);
+                } catch (error) {
+                    console.warn("[siyuan-auto-directory] 刷新编辑器目录失败", error);
+                }
+            }
+        }
+        if (!this.isOpen || typeof this.plugin.loadWorkspaceForest !== "function") {
+            return;
+        }
+        try {
+            const forest = await this.plugin.loadWorkspaceForest();
+            if (this.isOpen) {
+                const query = this.query;
+                this.setWorkspace(forest, this.currentId);
+                if (query) {
+                    this.query = query;
+                    this.applyFilter();
+                }
+            }
+        } catch (error) {
+            console.error("[siyuan-auto-directory] 刷新快速目录失败", error);
+        }
+    }
+
     onKeydown(event) {
         if (!this.isOpen) {
             return;
+        }
+        // 弹窗打开期间把按键交给思源弹窗处理，避免方向键/Enter 误操作背后的快速目录。
+        if (typeof document !== "undefined" && document.querySelector) {
+            const visibleDialog = document.querySelector(".b3-dialog--open, [data-key]");
+            if (visibleDialog && !(this.element && this.element.contains(visibleDialog))) {
+                return;
+            }
         }
         if (event.isComposing) {
             return;
         }
         if (event.key === "Escape") {
+            const menu = this.sharedMenu;
+            if (isOverlayMenuOpen(menu)) {
+                event.preventDefault();
+                event.stopPropagation();
+                this.removeContextMenu();
+                return;
+            }
             event.preventDefault();
             event.stopPropagation();
             this.close();
@@ -394,6 +678,10 @@ export class DirectoryOverlay {
 
     close() {
         document.removeEventListener("keydown", this.onKeydownBound, true);
+        const menu = this.sharedMenu;
+        if (isOverlayMenuOpen(menu)) {
+            this.removeContextMenu();
+        }
         if (this.element) {
             this.element.remove();
         }

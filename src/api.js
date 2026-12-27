@@ -32,6 +32,14 @@ export function getHPath(id) {
     return readPost("/api/filetree/getHPathByID", {id});
 }
 
+export function getRefText(id) {
+    return readPost("/api/block/getRefText", {id});
+}
+
+export function renameDoc(notebook, path, title) {
+    return readPost("/api/filetree/renameDoc", {notebook, path, title});
+}
+
 export function getDocInfo(id) {
     return readPost("/api/block/getDocInfo", {id});
 }
